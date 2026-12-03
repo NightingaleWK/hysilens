@@ -1,5 +1,14 @@
 # Bootstrap Task: Fill Project Development Guidelines
 
+## Archive note
+
+This initialization task was archived at the user's request. The project has an
+[Android build and release guide](../../../../spec/backend/android-build-release.md)
+and an [offline study app guide](../../../../spec/frontend/offline-study-app.md).
+The general guideline templates and checklist below were incomplete at archive time.
+
+---
+
 **You (the AI) are running this task. The developer does not read this file.**
 
 The developer just ran `trellis init` on this project for the first time.
