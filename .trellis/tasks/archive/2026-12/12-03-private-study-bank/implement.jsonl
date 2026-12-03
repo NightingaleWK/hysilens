@@ -1,0 +1,4 @@
+{"file":".trellis/spec/frontend/index.md","reason":"Load the existing offline WebView and study-state specifications before adding the bundled catalog as a fallback source."}
+{"file":".trellis/spec/backend/index.md","reason":"Load the Android packaging and signer contracts and preserve the existing public APK checks."}
+{"file":".trellis/spec/guides/cross-layer-thinking-guide.md","reason":"Trace the optional local study input from Gradle to WebView and verify that default builds omit it."}
+{"file":".trellis/tasks/archive/2026-12/12-03-private-study-bank/research/bundled-study-bank.md","reason":"Use the verified study counts, public APK baseline, and local signing certificate evidence."}
