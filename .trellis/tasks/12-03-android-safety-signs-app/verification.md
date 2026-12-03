@@ -18,8 +18,16 @@
 | 完整试用 APK | 包名 `io.github.nightingalewk.hysilens.debug`，版本 `0.1.0`，`versionCode=1`，minSdk 26，targetSdk 36。签名校验通过。包内 226 项、228 张图、233 个网页资源和生成的版本文件均通过核对。Manifest 无联网权限。 |
 | 发布工具 | 8 个发布回归、版本检查、actionlint 和 SHA-256 Git 引用检查通过。 |
 
-试用包为 `dist/hysilens-v0.1.0-trial.apk`，大小 8,727,186 字节，SHA-256 为 `1380b7d969952c2495dd9d03ee1d6f9fd0fa39dde52f645e9cdcbd4a8720a98a`。使用调试签名与试用包名，学习记录保存在该应用内。试用 APK 和标准文件存放本机。
+试用包为 `dist/hysilens-v0.1.0-trial.apk`，大小 8,784,682 字节，SHA-256 为 `d7e2baaf0fcceeb25ba913efd3df7351c5e2e3205709fb69d969f54c69b832ec`。使用调试签名与试用包名，学习记录保存在该应用内。试用 APK 和标准文件存放本机。
+
+## 托管 Android 检查
+
+首轮 Android 11（API 30）通过飞行模式安装、系统返回、进程重启、覆盖升级和错题复习。Android 8.0（API 26）的默认镜像报告 `Current WebView package is null`，启动后显示页面加载失败。根因是最低版本测试镜像缺少可用的 WebView provider。
+
+换用 Google APIs 系统镜像后，Android 8.0 使用 Chrome WebView 69.0.3497.100，Android 11 使用系统 WebView 83.0.4103.120，两者均通过相同流程。测试包从 `versionCode=1` 覆盖升级到 `2`，可恢复未完成的第二题。冒烟脚本现在记录启动 provider 和失败日志，试用包提供系统 WebView 无法使用时的恢复提示。
+
+[首轮 Actions 记录](https://github.com/NightingaleWK/hysilens/actions/runs/47094468694) · [Android 8.0 和 11 复核](https://github.com/NightingaleWK/hysilens/actions/runs/47095485526)
 
 ## 待验收
 
-GitHub 托管模拟器将核对 Android 8.0／11 的断网安装、抽考、退出重开、覆盖安装与错题复习。至少一台目标真机仍需确认飞行模式、系统大字、读屏与覆盖安装，随后确认正式发布素材和签名版本。A6 以正式 Release 下载包的实测记录为准。
+至少一台目标真机仍需确认飞行模式、系统大字、读屏与覆盖安装，随后确认正式发布素材和签名版本。A6 以正式 Release 下载包的实测记录为准。

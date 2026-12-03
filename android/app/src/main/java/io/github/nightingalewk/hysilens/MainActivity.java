@@ -6,6 +6,7 @@ import android.graphics.Insets;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.util.Log;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -30,6 +31,7 @@ import java.io.ByteArrayInputStream;
 import java.util.Collections;
 
 public final class MainActivity extends ComponentActivity {
+    private static final String TAG = "HysilensWebView";
     private static final String HOST = WebViewAssetLoader.DEFAULT_DOMAIN;
     private static final String ASSETS_PATH = "/assets/";
     private static final String INDEX_PATH = ASSETS_PATH + "index.html";
@@ -93,7 +95,16 @@ public final class MainActivity extends ComponentActivity {
             webView.loadUrl(APP_URL);
         } catch (RuntimeException error) {
             disposeWebView();
-            showLoadFailure();
+            Log.e(TAG, "Unable to initialize the study WebView", error);
+            int message = R.string.load_failure;
+            try {
+                if (WebView.getCurrentWebViewPackage() == null) {
+                    message = R.string.webview_unavailable;
+                }
+            } catch (RuntimeException providerError) {
+                Log.w(TAG, "Unable to check the current WebView provider", providerError);
+            }
+            showLoadFailure(message);
         }
     }
 
@@ -137,7 +148,9 @@ public final class MainActivity extends ComponentActivity {
         @Override
         public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
             if (view == webView && request.isForMainFrame()) {
-                showLoadFailure();
+                Log.w(TAG, "Study page load failed with WebView code " + error.getErrorCode()
+                        + " " + error.getDescription());
+                showLoadFailure(R.string.load_failure);
             }
         }
 
@@ -145,12 +158,14 @@ public final class MainActivity extends ComponentActivity {
         public void onReceivedHttpError(
                 WebView view, WebResourceRequest request, WebResourceResponse errorResponse) {
             if (view == webView && request.isForMainFrame()) {
-                showLoadFailure();
+                Log.w(TAG, "Study page load failed with HTTP status "
+                        + errorResponse.getStatusCode());
+                showLoadFailure(R.string.load_failure);
             }
         }
     }
 
-    private void showLoadFailure() {
+    private void showLoadFailure(int message) {
         if (failureView != null || isFinishing()) {
             return;
         }
@@ -164,7 +179,7 @@ public final class MainActivity extends ComponentActivity {
         panel.setPadding(inset, inset, inset, inset);
 
         TextView title = new TextView(this);
-        title.setText(R.string.load_failure);
+        title.setText(message);
         title.setTextSize(19);
         title.setGravity(Gravity.CENTER);
         panel.addView(title);

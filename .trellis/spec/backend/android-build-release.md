@@ -31,6 +31,7 @@ Use `--fixture` on both content commands when building test materials. The impor
 | Source HTML has no unambiguous static DATA array | Report an import error and retain the preceding generated bundle. |
 | Fixture data reaches the study validator | Reject the artifact as a publication input. |
 | Any signing variable is set without the complete set | Fail Gradle configuration. |
+| Android reports no available WebView provider during startup | Display a provider recovery message. Smoke test failures report `dumpsys webviewupdate` and relevant logcat tags. |
 | Dispatch SHA, checkout, and approved remote main disagree | Block the formal release. |
 | Tag or Release already exists | Use the versioned recovery instructions and the original verified bytes. |
 
@@ -42,7 +43,7 @@ Use `--fixture` on both content commands when building test materials. The impor
 
 ## 6. Tests
 
-Validate the content catalog, run content and release Python unit checks, and run the web tests. Inspect the actual APK for the version asset, network permissions, identity and certificate. Emulator tests cover offline practice, process exit and an updated debug package. Recheck the real Release download and record the target phone experience.
+Validate the content catalog, run content and release Python unit checks, and run the web tests. Inspect the actual APK for the version asset, network permissions, identity and certificate. Emulator tests cover offline practice, process exit and an updated debug package. Use an Android 8 test image with an active WebView provider. Recheck the real Release download and record the target phone experience.
 
 ## 7. Version example
 
