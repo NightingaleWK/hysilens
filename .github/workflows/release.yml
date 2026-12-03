@@ -35,13 +35,11 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Verify the release source and study data
+      - name: Verify the approved release source
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           python3 tools/release_guard.py release --version "$RELEASE_VERSION" --expected-sha "$APPROVED_COMMIT"
-          git ls-files --error-unmatch web/data/signs.json
-          python3 tools/check_content.py
 
   checks:
     needs: preflight
@@ -73,7 +71,6 @@ jobs:
           HYSILENS_KEY_ALIAS: ${{ vars.HYSILENS_KEY_ALIAS }}
         run: |
           python3 tools/release_guard.py ci
-          python3 tools/check_content.py
           test -n "$HYSILENS_KEYSTORE_B64"
           test -n "$HYSILENS_STORE_PASSWORD"
           test -n "$HYSILENS_KEY_PASSWORD"
@@ -102,7 +99,10 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      - name: Exercise the signed APK offline
+      - name: Generate synthetic import HTML
+        run: python3 tools/make_import_fixture.py "$RUNNER_TEMP/hysilens-smoke.html"
+
+      - name: Verify offline HTML import and practice in the signed APK
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: 30
@@ -114,6 +114,7 @@ jobs:
           script: >-
             python3 tests/release/android_smoke.py
             --apk "dist/hysilens-v${RELEASE_VERSION}.apk"
+            --import-html "$RUNNER_TEMP/hysilens-smoke.html"
 
       - name: Preserve the approved release bytes
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

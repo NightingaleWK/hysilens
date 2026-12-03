@@ -1,12 +1,28 @@
 import groovy.json.JsonOutput
 import groovy.json.JsonSlurper
+import javax.inject.Inject
 
 plugins {
     id 'com.android.application' version '8.13.2'
 }
 
 @CacheableTask
-abstract class GenerateAppVersion extends DefaultTask {
+abstract class PrepareWebAssets extends DefaultTask {
+    private static final List<String> RUNTIME_ASSETS = [
+        'app.js', 'catalog.js', 'engine.js', 'index.html', 'style.css'
+    ]
+
+    @Internal
+    abstract DirectoryProperty getWebDirectory()
+
+    @InputFiles
+    @PathSensitive(PathSensitivity.RELATIVE)
+    FileTree getAppSources() {
+        webDirectory.get().asFileTree.matching {
+            include RUNTIME_ASSETS
+        }
+    }
+
     @Input
     abstract Property<String> getAppVersionName()
 
@@ -16,8 +32,18 @@ abstract class GenerateAppVersion extends DefaultTask {
     @OutputDirectory
     abstract DirectoryProperty getOutputDirectory()
 
+    @Inject
+    abstract FileSystemOperations getFileSystemOperations()
+
     @TaskAction
-    void writeVersionAsset() {
+    void prepareAssets() {
+        if (appSources.files.size() != RUNTIME_ASSETS.size()) {
+            throw new GradleException('The Android Web application is missing a runtime asset.')
+        }
+        fileSystemOperations.sync { spec ->
+            spec.from(appSources)
+            spec.into(outputDirectory)
+        }
         def asset = outputDirectory.file('app-version.json').get().asFile
         asset.parentFile.mkdirs()
         asset.setText(JsonOutput.toJson([
@@ -76,10 +102,6 @@ android {
         }
     }
 
-    sourceSets {
-        main.assets.srcDir rootProject.file('../web')
-    }
-
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -97,11 +119,13 @@ androidComponents {
             variant.outputs.each { output -> output.versionCode.set(versionCodeForVariant) }
         }
 
-        def versionAssetDir = layout.buildDirectory.dir("generated/web-version/${variant.name}")
-        def taskProvider = tasks.register("generate${variant.name.capitalize()}AppVersion", GenerateAppVersion) {
+        def appAssetDir = layout.buildDirectory.dir("generated/web-assets/${variant.name}")
+        def sourceWebDirectory = rootProject.layout.projectDirectory.dir('../web')
+        def taskProvider = tasks.register("prepare${variant.name.capitalize()}WebAssets", PrepareWebAssets) {
+            webDirectory.set(sourceWebDirectory)
             appVersionName.set(appVersion.version)
             appVersionCode.set(versionCodeForVariant)
-            outputDirectory.set(versionAssetDir)
+            outputDirectory.set(appAssetDir)
         }
         variant.sources.assets.addGeneratedSourceDirectory(taskProvider) { task -> task.outputDirectory }
     }

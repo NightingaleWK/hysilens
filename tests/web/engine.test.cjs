@@ -30,8 +30,10 @@ test('revision flags can overlap and the 2013 source scope is independent of pri
   assert.deepEqual(listing({ level: '核心', topic: 'legacy' }), []);
 });
 
-test('a broken catalog, external image or missing related entry is rejected', () => {
-  for (const path of ['https://example.invalid/sign.png', 'data/images/../sign.png', 'file:///sign.png']) {
+test('a broken catalog, nonlocal or mislabeled image, duplicate ID, or missing related entry is rejected', () => {
+  for (const path of ['https://example.invalid/sign.png', 'data/images/../sign.png', 'file:///sign.png',
+    'data:image/svg+xml;base64,PHN2Zz4=', 'data:image/jpeg;base64,iVBORw0KGgo=',
+    'data:image/png;base64,iVBORw0KGgo=\n', 'data:image/png;base64,not-a-PNG']) {
     const data = fixture();
     data.items[0].images[0] = path;
     assert.throws(() => engine.decodeBank(data), /Invalid sign entry/);
@@ -39,6 +41,12 @@ test('a broken catalog, external image or missing related entry is rejected', ()
   const data = fixture();
   data.items[1].links = ['G1-00'];
   assert.throws(() => engine.decodeBank(data), /Invalid related sign/);
+  const duplicate = fixture();
+  duplicate.items.push(duplicate.items[0]);
+  assert.throws(() => engine.decodeBank(duplicate), /Invalid sign entry/);
+  const invalidPage = fixture();
+  invalidPage.items[0].page = '2';
+  assert.throws(() => engine.decodeBank(invalidPage), /Invalid sign entry/);
   assert.throws(() => engine.decodeBank({ items: [] }), /Invalid sign catalog/);
 });
 

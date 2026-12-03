@@ -1,8 +1,10 @@
-(function (engine) {
+(function (engine, library) {
   'use strict';
 
   const $ = function (id) { return document.getElementById(id); };
   const view = $('view');
+  const fileInput = $('catalog-file');
+  const storageKey = 'hysilens.study.v1';
   const runNames = { study: '看图背诵', quiz: '随机抽考', review: '错题复习' };
   const categoryStyles = { '警告': 'c-warning', '禁止': 'c-prohibition', '指令': 'c-command', '提示': 'c-information' };
   const presets = {
@@ -15,8 +17,9 @@
   let bank;
   let progress;
   let appVersion;
-  let storageKey;
   let storageIssue = '';
+  let importing = false;
+  let importStatus = { message: '', tone: '' };
   let entry = null;
   let backPending = false;
 
@@ -29,6 +32,84 @@
       if (!response.ok) throw new Error('Reading local asset failed: ' + response.status);
       return response.json();
     });
+  }
+
+  function renderImportStatus() {
+    const inAbout = entry && entry.overlay === 'about';
+    const notice = $('import-notice');
+    const dialogNotice = $('about-import-notice');
+    notice.hidden = !importStatus.message || Boolean(inAbout);
+    notice.textContent = importStatus.message;
+    notice.dataset.tone = importStatus.tone;
+    if (dialogNotice) {
+      dialogNotice.hidden = !importStatus.message;
+      dialogNotice.textContent = importStatus.message;
+      dialogNotice.dataset.tone = importStatus.tone;
+    }
+    document.querySelectorAll('[data-action="import"]').forEach(function (button) { button.disabled = importing; });
+  }
+
+  function setImportStatus(message, tone) {
+    importStatus = { message: message, tone: tone };
+    renderImportStatus();
+  }
+
+  function showImportEntry(storageFailed) {
+    view.innerHTML = `<section class="import-panel" aria-labelledby="import-title">
+      <span class="import-file-icon" aria-hidden="true"></span>
+      <h2 id="import-title">导入学习资料</h2>
+      <p>选择手机中保存的安全标志离线学习 HTML。导入后可离线查看图样、抽考和复习错题。</p>
+      <button id="import-button" class="primary wide" type="button" data-action="import">导入 HTML</button>
+      <p class="import-file-types">支持 .html 和 .htm 文件</p>
+      ${storageFailed ? '<button class="text-button" type="button" data-action="reload">重试读取本机资料</button>' : ''}
+    </section>`;
+    if (storageFailed) setImportStatus('无法读取本机资料。你可以重试或重新导入 HTML。', 'error');
+  }
+
+  function activateBank(candidate, restored) {
+    bank = candidate;
+    if (progress) {
+      progress = engine.reconcileState(progress, bank);
+    } else {
+      progress = engine.createState();
+      readProgress();
+    }
+    if (restored) {
+      updateStorageNotice();
+    } else {
+      progress = engine.reduce(progress, { type: 'filters', filters: engine.normalizeFilters() });
+      saveProgress();
+    }
+    $('about-button').hidden = false;
+    $('tab-bar').hidden = false;
+    window.history.scrollRestoration = 'manual';
+    const activeRun = restored && engine.currentId(progress.run);
+    const tab = activeRun ? (progress.run.kind === 'review' ? 'mistakes' : 'practice') : 'catalog';
+    visit(tab, tab, null, true, true);
+    if (activeRun) visit('run', tab);
+  }
+
+  async function importSelection() {
+    const file = fileInput.files[0];
+    fileInput.value = '';
+    if (!file || importing) return;
+    importing = true;
+    setImportStatus('正在检查并导入资料…', 'pending');
+    let candidate;
+    try {
+      candidate = await library.importFile(file);
+      await library.replace(candidate);
+    } catch (error) {
+      importing = false;
+      const message = error instanceof library.ImportError
+        ? error.message
+        : '无法保存资料到手机。请确认本机存储可用后重试。';
+      setImportStatus('导入失败。' + message, 'error');
+      return;
+    }
+    importing = false;
+    activateBank(candidate, false);
+    setImportStatus('已导入 ' + candidate.items.length + ' 项标志。', 'success');
   }
 
   function currentScope() {
@@ -299,13 +380,11 @@
   }
 
   function about() {
-    const metadata = `<p class="version-info">资料版本 ${esc(bank.contentVersion)}${appVersion ? ' · 应用 v' + esc(appVersion) : ''}</p>`;
-    if (bank.kind === 'fixture') {
-      return '<p>此安装包使用测试资料，用于验证界面和练习功能。</p>' + metadata;
-    }
-    return '<p>适用于低压电工安全标志专项备考。核心、重点、扩展和对照是资料的自编复习范围。</p>' +
-      '<ul><li>GB 2894—2025 附录 C</li><li>GB/T 29481—2013 表 2 至表 5</li><li>GB 26860—2011 附录 F 检修标示牌学习示意</li></ul>' +
-      '<p>抽考采用口述后的自评结果。实际考核以考点要求为准。</p>' + metadata;
+    return `<div class="current-library"><h3>当前资料</h3><p>${esc(bank.fileName)}</p><small>${bank.items.length} 项标志</small></div>
+      <p>核心、重点、扩展和对照来自已导入的资料。抽考采用自评，实际考核以考点要求为准。</p>
+      <p id="about-import-notice" class="notice" role="status" hidden></p>
+      <button id="replace-import-button" class="outline-button wide" type="button" data-action="import">导入 HTML</button>
+      ${appVersion ? '<p class="version-info">应用 v' + esc(appVersion) + '</p>' : ''}`;
   }
 
   function renderPage() {
@@ -382,6 +461,7 @@
       if (hadDialog) hideDialog();
       restorePosition(next.scroll || 0, next.focus);
     }
+    renderImportStatus();
   }
 
   function rememberPage() {
@@ -445,6 +525,7 @@
 
   function action(button) {
     switch (button.dataset.action) {
+      case 'import': fileInput.click(); break;
       case 'back': back(); break;
       case 'mark':
         commit({ type: 'toggle-mark', id: entry.id, mark: button.dataset.mark });
@@ -487,11 +568,12 @@
 
   function click(event) {
     const button = event.target.closest('button');
-    if (button && button.dataset.action === 'reload') {
+    if (!button || button.disabled) return;
+    if (button.dataset.action === 'reload' || button.dataset.action === 'import') {
       action(button);
       return;
     }
-    if (!bank || !button || button.disabled) return;
+    if (!bank) return;
     if (button.dataset.nav) {
       const tab = button.dataset.nav;
       if (entry.page !== tab) visit(tab, tab);
@@ -505,6 +587,7 @@
   }
 
   document.addEventListener('click', click);
+  fileInput.addEventListener('change', importSelection);
   $('overlay').addEventListener('click', function (event) { if (event.target === $('overlay')) back(); });
   view.addEventListener('input', function (event) {
     if (event.target.id === 'sign-search') applyFilters({ query: event.target.value });
@@ -531,7 +614,9 @@
     if (!bank) return;
     if (event.state && event.state.hysilens) {
       const next = event.state;
-      if ((next.page === 'run' && !progress.run) || (next.page === 'detail' && !bank.byId[next.id])) {
+      const image = next.overlay === 'image' && bank.byId[next.imageId];
+      const missingImage = next.overlay === 'image' && (!image || !image.images[next.imageIndex]);
+      if ((next.page === 'run' && !progress.run) || (next.page === 'detail' && !bank.byId[next.id]) || missingImage) {
         const fallback = Object.assign({}, next, { page: next.tab, id: null, overlay: null, scroll: 0, focus: 'page-title' });
         window.history.replaceState(fallback, '');
         applyEntry(fallback);
@@ -540,25 +625,16 @@
   });
   window.hysilensBack = back;
 
+  let storageFailed = false;
+  const catalogLookup = library.load().catch(function () {
+    storageFailed = true;
+    return null;
+  });
   const versionLookup = fetchJSON('./app-version.json').catch(function () { return null; });
-  Promise.all([fetchJSON('./data/signs.json'), versionLookup]).then(function (assets) {
-    bank = engine.decodeBank(assets[0]);
+  Promise.all([catalogLookup, versionLookup]).then(function (assets) {
     const version = assets[1];
     if (version && typeof version.version === 'string') appVersion = version.version;
-    progress = engine.createState();
-    storageKey = 'hysilens.' + bank.kind + '.v1';
-    readProgress();
-    updateStorageNotice();
-    $('about-button').disabled = false;
-    $('fixture-banner').hidden = bank.kind !== 'fixture';
-    $('tab-bar').hidden = false;
-    window.history.scrollRestoration = 'manual';
-    const activeRun = engine.currentId(progress.run);
-    const tab = activeRun ? (progress.run.kind === 'review' ? 'mistakes' : 'practice') : 'catalog';
-    visit(tab, tab, null, true);
-    if (activeRun) visit('run', tab);
-  }).catch(function (error) {
-    console.error(error);
-    view.innerHTML = '<div class="empty" role="alert">无法读取图册资料。<button class="text-button" type="button" data-action="reload">重新打开</button></div>';
+    if (assets[0]) activateBank(assets[0], true);
+    else showImportEntry(storageFailed);
   });
-}(window.HysilensEngine));
+}(window.HysilensEngine, window.HysilensCatalog));

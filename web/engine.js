@@ -16,37 +16,62 @@
   const sources = ['all', 'G', 'E', 'F'];
   const marks = ['known', 'wrong'];
   const kinds = ['study', 'quiz', 'review'];
-  const localImage = /^data\/images\/[A-Za-z0-9_.-]+\.(?:jpg|jpeg|png|webp)$/i;
-  const itemId = /^(?:[GE]\d+-\d+|F-\d+)$/;
+  const itemId = /^(?:[GE]\d{1,3}-\d{1,3}|F-\d{1,3})$/;
+  const htmlName = /\.html?$/i;
+  const encodedImage = /^data:image\/(jpeg|png);base64,([A-Za-z0-9+/]+={0,2})$/;
+  const maxImageLength = 4 * 1024 * 1024;
   const itemTextFields = ['source', 'code', 'ref', 'name', 'purpose', 'place', 'oral', 'basis', 'note'];
 
   function record(value) {
     return value !== null && typeof value === 'object' && !Array.isArray(value);
   }
 
+  function inlineImage(value) {
+    if (typeof value !== 'string' || value.length > maxImageLength) return false;
+    const match = encodedImage.exec(value);
+    if (!match || match[0].length !== value.length || match[2].length % 4 !== 0) return false;
+    const header = atob(match[2].slice(0, 12));
+    if (match[1] === 'png') return header.slice(0, 8) === '\x89PNG\r\n\x1a\n';
+    return header.slice(0, 3) === '\xff\xd8\xff';
+  }
+
+  function validText(item, field) {
+    const value = item[field];
+    return typeof value === 'string' && value.length <= 4000 && (field === 'note' || Boolean(value.trim()));
+  }
+
   function decodeBank(raw) {
-    if (!record(raw) || raw.schemaVersion !== SCHEMA || typeof raw.contentVersion !== 'string' ||
-        ['study', 'fixture'].indexOf(raw.kind) === -1 || !Array.isArray(raw.items) || !raw.items.length) {
+    if (!record(raw) || raw.schemaVersion !== SCHEMA || typeof raw.fileName !== 'string' ||
+        raw.fileName.length > 512 || !htmlName.test(raw.fileName) || !Array.isArray(raw.items) ||
+        !raw.items.length || raw.items.length > 600) {
       throw new Error('Invalid sign catalog');
     }
     const byId = Object.create(null);
     const items = raw.items.map(function (item) {
       if (!record(item) || typeof item.id !== 'string' || !itemId.test(item.id) || byId[item.id] ||
           categories.indexOf(item.category) === -1 || levels.indexOf(item.priority) === -1 ||
-          !itemTextFields.every(function (field) { return typeof item[field] === 'string'; }) ||
-          !Array.isArray(item.images) || !item.images.length ||
-          !item.images.every(function (path) { return typeof path === 'string' && localImage.test(path); }) ||
-          !Array.isArray(item.flags) || !item.flags.every(function (flag) { return typeof flag === 'string'; }) ||
-          !Array.isArray(item.links) || !item.links.every(function (id) { return typeof id === 'string'; })) {
+          !Number.isSafeInteger(item.printed) || item.printed < 1 || !Number.isSafeInteger(item.page) || item.page < 1 ||
+          !itemTextFields.every(function (field) { return validText(item, field); }) ||
+          !Array.isArray(item.images) || !item.images.length || item.images.length > 4 ||
+          !item.images.every(inlineImage) ||
+          !Array.isArray(item.flags) || item.flags.length > 16 ||
+          !item.flags.every(function (flag) { return typeof flag === 'string' && flag.length <= 120 && Boolean(flag.trim()); }) ||
+          !Array.isArray(item.links) || item.links.length > 32 ||
+          !item.links.every(function (id) { return typeof id === 'string' && itemId.test(id) && id !== item.id; })) {
         throw new Error('Invalid sign entry');
       }
-      byId[item.id] = item;
-      return item;
+      const entry = {
+        id: item.id, category: item.category, priority: item.priority, printed: item.printed, page: item.page,
+        images: item.images.slice(), flags: item.flags.slice(), links: Array.from(new Set(item.links))
+      };
+      itemTextFields.forEach(function (field) { entry[field] = item[field]; });
+      byId[item.id] = entry;
+      return entry;
     });
     if (items.some(function (item) { return item.links.some(function (id) { return !byId[id]; }); })) {
       throw new Error('Invalid related sign');
     }
-    return { items: items, byId: byId, kind: raw.kind, contentVersion: raw.contentVersion };
+    return { schemaVersion: SCHEMA, fileName: raw.fileName, items: items, byId: byId };
   }
 
   function pick(value, choices, fallback) {
@@ -143,8 +168,7 @@
     };
   }
 
-  function restoreState(raw, bank) {
-    const value = JSON.parse(raw);
+  function reconcileState(value, bank) {
     if (!record(value) || value.schemaVersion !== SCHEMA || !record(value.marks)) {
       throw new Error('Unsupported progress format');
     }
@@ -155,6 +179,10 @@
     });
     state.run = restoreRun(value.run, bank.byId);
     return state;
+  }
+
+  function restoreState(raw, bank) {
+    return reconcileState(JSON.parse(raw), bank);
   }
 
   function withMark(previous, id, mark) {
@@ -194,6 +222,6 @@
   return {
     QUIZ_SIZE: QUIZ_SIZE, decodeBank: decodeBank, normalizeFilters: normalizeFilters,
     filterItems: filterItems, createState: createState, createRun: createRun, currentId: currentId,
-    restoreState: restoreState, reduce: reduce
+    restoreState: restoreState, reconcileState: reconcileState, reduce: reduce
   };
 }));

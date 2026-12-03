@@ -2,8 +2,8 @@
   "name": "hysilens",
   "private": true,
   "scripts": {
-    "check": "node --check web/engine.js && node --check web/app.js",
-    "test": "node --test tests/web/engine.test.cjs",
+    "check": "node --check web/engine.js && node --check web/catalog.js && node --check web/app.js",
+    "test": "node --test tests/web/engine.test.cjs tests/web/catalog.test.cjs",
     "test:browser": "node --test tests/web/browser.test.cjs"
   },
   "devDependencies": {

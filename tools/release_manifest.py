@@ -18,6 +18,7 @@ SIGNATURE = re.compile(r"[0-9a-f]{64}")
 PROVENANCE = "provenance.json"
 CHECKSUMS = "SHA256SUMS"
 BASELINE_PROFILE_ASSETS = {"assets/dexopt/baseline.prof", "assets/dexopt/baseline.profm"}
+RUNTIME_WEB_ASSETS = ("app.js", "catalog.js", "engine.js", "index.html", "style.css")
 
 
 def digest(path):
@@ -30,6 +31,20 @@ def signer_sha256(value):
     if not SIGNATURE.fullmatch(normalized):
         raise ValueError("Expected a SHA-256 signing certificate fingerprint")
     return normalized
+
+
+def runtime_assets(web):
+    assets = {f"assets/{name}": web / name for name in RUNTIME_WEB_ASSETS}
+    for name, path in assets.items():
+        if path.is_symlink() or not path.is_file():
+            raise ValueError(f"Missing regular Web source file for {name}")
+    return assets
+
+
+def web_assets_digest(assets):
+    inventory = [(name, digest(path)) for name, path in sorted(assets.items())]
+    canonical = json.dumps(inventory, separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(canonical).hexdigest()
 
 
 def verify_apk(apk, version, signer, tools, *, web=ROOT / "web"):
@@ -49,13 +64,15 @@ def verify_apk(apk, version, signer, tools, *, web=ROOT / "web"):
         raise ValueError("APK package name, versionCode, or versionName differs from source")
     if not re.search(r"^sdkVersion:'26'$", badging, re.M):
         raise ValueError("APK minSdk differs from the planned Android 8.0 target")
-    if re.search(r"^uses-permission\S*: name='android.permission.INTERNET'", badging, re.M):
-        raise ValueError("Offline APK unexpectedly requests the Internet permission")
+    forbidden = re.search(
+        r"^uses-permission\S*: name='(android\.permission\."
+        r"(?:INTERNET|(?:READ|WRITE|MANAGE)_EXTERNAL_STORAGE|READ_MEDIA_[A-Z_]+))'",
+        badging, re.M,
+    )
+    if forbidden:
+        raise ValueError(f"Offline APK unexpectedly requests {forbidden[1]}")
 
-    dataset = web / "data" / "signs.json"
-    if json.loads(dataset.read_bytes()).get("kind") != "study":
-        raise ValueError("Release requires the study content, including its original figures")
-
+    reviewed = runtime_assets(web)
     with zipfile.ZipFile(apk) as package:
         names = Counter(package.namelist())
         if names["assets/app-version.json"] != 1 or parse_version(
@@ -63,10 +80,8 @@ def verify_apk(apk, version, signer, tools, *, web=ROOT / "web"):
         ) != version:
             raise ValueError("Displayed version in APK assets differs from source")
 
-        reviewed = {
-            f"assets/{path.relative_to(web).as_posix()}": path
-            for path in sorted(web.rglob("*")) if path.is_file()
-        }
+        if any(name == "assets/data" or name.startswith("assets/data/") for name in names):
+            raise ValueError("APK must exclude the local study assets directory")
         bundled = {name for name in names if name.startswith("assets/") and not name.endswith("/")}
         generated = BASELINE_PROFILE_ASSETS & bundled
         if bundled != (reviewed.keys() | {"assets/app-version.json"} | generated) or any(
@@ -77,7 +92,7 @@ def verify_apk(apk, version, signer, tools, *, web=ROOT / "web"):
             if names[asset] != 1 or package.read(asset) != path.read_bytes():
                 raise ValueError(f"APK asset {asset} differs from the reviewed source")
 
-    return digest(dataset)
+    return web_assets_digest(reviewed)
 
 
 def asset_name(version):
@@ -91,7 +106,7 @@ def checksum_text(directory, version):
 
 
 def create(directory, apk, version, commit, signer, run_id, tools):
-    content_digest = verify_apk(apk, version, signer, tools)
+    web_digest = verify_apk(apk, version, signer, tools)
     directory.mkdir(parents=True, exist_ok=True)
     apk_dest = directory / asset_name(version)
     shutil.copyfile(apk, apk_dest)
@@ -102,7 +117,7 @@ def create(directory, apk, version, commit, signer, run_id, tools):
         "commit": commit,
         "workflowRunId": run_id,
         "apkSha256": digest(apk_dest),
-        "contentSha256": content_digest,
+        "webAssetsSha256": web_digest,
         "signerSha256": signer,
     }
     (directory / PROVENANCE).write_text(
@@ -123,7 +138,7 @@ def verify(directory, version, commit, signer, run_id, *, web=ROOT / "web"):
         "commit": commit,
         "workflowRunId": run_id,
         "apkSha256": digest(directory / apk_name),
-        "contentSha256": digest(web / "data" / "signs.json"),
+        "webAssetsSha256": web_assets_digest(runtime_assets(web)),
         "signerSha256": signer,
     }
     if provenance != required:

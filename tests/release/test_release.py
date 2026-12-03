@@ -12,6 +12,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 
 import release_guard
 import release_manifest
+from import_content import study_items
+from make_import_fixture import write_html
 from version import AppVersion, check_version, parse_version
 
 
@@ -65,7 +67,19 @@ class SourceGuardTests(unittest.TestCase):
 
 
 class ReleaseManifestTests(unittest.TestCase):
-    def test_apk_allows_generated_profiles_and_rejects_unreviewed_assets(self):
+    def write_runtime_web_files(self, web):
+        files = {
+            "app.js": b"app();",
+            "catalog.js": b"catalog();",
+            "engine.js": b"engine();",
+            "index.html": b"<html>Catalog import</html>",
+            "style.css": b"body {}",
+        }
+        for name, body in files.items():
+            (web / name).write_bytes(body)
+        return files
+
+    def test_apk_checks_runtime_web_bytes_and_excludes_local_study_assets(self):
         version = AppVersion("0.1.0", 1)
         signer = "a" * 64
         badging = (
@@ -77,27 +91,57 @@ class ReleaseManifestTests(unittest.TestCase):
             root = Path(directory)
             web = root / "web"
             (web / "data").mkdir(parents=True)
-            dataset = b'{"kind":"study"}'
+            dataset = b'{"private":"local study data"}'
             (web / "data" / "signs.json").write_bytes(dataset)
+            (web / "study-original.html").write_bytes(b"Local HTML input")
+            files = self.write_runtime_web_files(web)
             apk = root / "app-release.apk"
             with ZipFile(apk, "w") as bundle:
                 bundle.writestr("assets/app-version.json", '{"version":"0.1.0","versionCode":1}')
-                bundle.writestr("assets/data/signs.json", dataset)
+                for name, body in files.items():
+                    bundle.writestr(f"assets/{name}", body)
                 bundle.writestr("assets/dexopt/baseline.prof", b"pro\x00010\x00")
                 bundle.writestr("assets/dexopt/baseline.profm", b"prm\x00002\x00")
             with patch("release_manifest.subprocess.check_output", side_effect=[cert, badging]):
                 actual = release_manifest.verify_apk(apk, version, signer, root, web=web)
-                self.assertEqual(actual, hashlib.sha256(dataset).hexdigest())
+            pairs = [(f"assets/{name}", hashlib.sha256(body).hexdigest()) for name, body in sorted(files.items())]
+            inventory = json.dumps(pairs, separators=(",", ":")).encode()
+            self.assertEqual(actual, hashlib.sha256(inventory).hexdigest())
+
+            for permission in ("INTERNET", "READ_EXTERNAL_STORAGE", "MANAGE_EXTERNAL_STORAGE", "READ_MEDIA_IMAGES"):
+                permission_badging = badging + f"uses-permission: name='android.permission.{permission}'\n"
+                with (
+                    self.subTest(permission=permission),
+                    patch("release_manifest.subprocess.check_output", side_effect=[cert, permission_badging]),
+                    self.assertRaisesRegex(ValueError, permission),
+                ):
+                    release_manifest.verify_apk(apk, version, signer, root, web=web)
+
+            (web / "index.html").write_text("changed Web file", encoding="utf-8")
+            with (
+                patch("release_manifest.subprocess.check_output", side_effect=[cert, badging]),
+                self.assertRaisesRegex(ValueError, "assets/index.html differs"),
+            ):
+                release_manifest.verify_apk(apk, version, signer, root, web=web)
+            (web / "index.html").write_bytes(files["index.html"])
 
             with ZipFile(apk, "a") as bundle:
-                bundle.writestr("assets/dexopt/not-reviewed.prof", "extra")
+                bundle.writestr("assets/study-original.html", "extra")
             with (
                 patch("release_manifest.subprocess.check_output", side_effect=[cert, badging]),
                 self.assertRaisesRegex(ValueError, "APK asset inventory"),
             ):
                 release_manifest.verify_apk(apk, version, signer, root, web=web)
 
-    def test_bundle_rejects_changed_apk_or_provenance(self):
+            with ZipFile(apk, "a") as bundle:
+                bundle.writestr("assets/data/signs.json", dataset)
+            with (
+                patch("release_manifest.subprocess.check_output", side_effect=[cert, badging]),
+                self.assertRaisesRegex(ValueError, "must exclude the local study assets"),
+            ):
+                release_manifest.verify_apk(apk, version, signer, root, web=web)
+
+    def test_bundle_rejects_changed_apk_web_assets_or_provenance(self):
         version = AppVersion("0.1.0", 1)
         commit, signer, run_id = "a" * 64, "b" * 64, "123"
         with tempfile.TemporaryDirectory() as directory:
@@ -106,8 +150,9 @@ class ReleaseManifestTests(unittest.TestCase):
             bundle.mkdir()
             web = root / "web"
             (web / "data").mkdir(parents=True)
-            dataset = b'{"kind":"study"}'
-            (web / "data" / "signs.json").write_bytes(dataset)
+            files = self.write_runtime_web_files(web)
+            dataset = web / "data" / "signs.json"
+            dataset.write_text("Local catalog", encoding="utf-8")
             apk = bundle / "hysilens-v0.1.0.apk"
             apk.write_bytes(b"checked APK")
             provenance = {
@@ -117,17 +162,37 @@ class ReleaseManifestTests(unittest.TestCase):
                 "commit": commit,
                 "workflowRunId": run_id,
                 "apkSha256": hashlib.sha256(apk.read_bytes()).hexdigest(),
-                "contentSha256": hashlib.sha256(dataset).hexdigest(),
+                "webAssetsSha256": release_manifest.web_assets_digest(release_manifest.runtime_assets(web)),
                 "signerSha256": signer,
             }
             (bundle / "provenance.json").write_text(json.dumps(provenance))
             (bundle / "SHA256SUMS").write_text(release_manifest.checksum_text(bundle, version))
             release_manifest.verify(bundle, version, commit, signer, run_id, web=web)
+            dataset.write_text("Other local catalog", encoding="utf-8")
+            release_manifest.verify(bundle, version, commit, signer, run_id, web=web)
             with self.assertRaisesRegex(ValueError, "provenance"):
                 release_manifest.verify(bundle, version, commit, "c" * 64, run_id, web=web)
+            (web / "index.html").write_text("Altered Web app", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "provenance"):
+                release_manifest.verify(bundle, version, commit, signer, run_id, web=web)
+            (web / "index.html").write_bytes(files["index.html"])
             apk.write_bytes(b"altered APK")
             with self.assertRaisesRegex(ValueError, "provenance"):
                 release_manifest.verify(bundle, version, commit, signer, run_id, web=web)
+
+
+class ImportFixtureTests(unittest.TestCase):
+    def test_fixture_matches_the_offline_html_format(self):
+        with tempfile.TemporaryDirectory() as directory:
+            fixture = Path(directory) / "fixture.html"
+            write_html(fixture)
+            items = study_items(fixture.read_bytes(), is_html=True)
+        self.assertEqual(len(items), 9)
+        self.assertEqual(sum(item["priority"] == "核心" for item in items), 6)
+        self.assertTrue(all(item["source"] == "界面测试资料" for item in items))
+        images = [image for item in items for image in item["images"]]
+        self.assertEqual(len(images), 10)
+        self.assertTrue(all(image.startswith("data:image/png;base64,") for image in images))
 
 
 if __name__ == "__main__":

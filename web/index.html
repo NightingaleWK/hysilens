@@ -4,13 +4,15 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#f8f6ee">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'">
   <title>电工安全标志</title>
   <link rel="stylesheet" href="style.css">
   <script defer src="engine.js"></script>
+  <script defer src="catalog.js"></script>
   <script defer src="app.js"></script>
 </head>
 <body>
+  <input id="catalog-file" type="file" accept=".html,.htm,text/html" hidden>
   <div id="shell">
     <header class="app-header">
       <div class="header-inner frame">
@@ -19,11 +21,11 @@
           <p>低压电工作业</p>
           <h1>电工安全标志</h1>
         </div>
-        <button id="about-button" class="quiet-button" type="button" data-overlay="about" aria-label="资料说明" disabled>资料</button>
+        <button id="about-button" class="quiet-button" type="button" data-overlay="about" aria-label="资料说明" hidden>资料</button>
       </div>
     </header>
     <main id="main" class="frame">
-      <p id="fixture-banner" class="notice fixture" hidden>测试资料，仅用于验证练习功能。</p>
+      <p id="import-notice" class="notice" role="status" hidden></p>
       <div id="storage-notice" class="notice" hidden>
         <p role="status" id="storage-message"></p>
         <button class="quiet-button" type="button" data-action="retry-storage" id="retry-storage"></button>

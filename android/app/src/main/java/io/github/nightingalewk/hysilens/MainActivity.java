@@ -1,6 +1,9 @@
 package io.github.nightingalewk.hysilens;
 
 import android.annotation.SuppressLint;
+import android.content.ActivityNotFoundException;
+import android.content.ClipData;
+import android.content.Intent;
 import android.content.res.Configuration;
 import android.graphics.Insets;
 import android.net.Uri;
@@ -11,6 +14,8 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
@@ -21,14 +26,19 @@ import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import androidx.activity.ComponentActivity;
 import androidx.activity.OnBackPressedCallback;
+import androidx.activity.result.ActivityResult;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.core.view.WindowCompat;
 import androidx.webkit.WebViewAssetLoader;
 
 import java.io.ByteArrayInputStream;
 import java.util.Collections;
+import java.util.Locale;
 
 public final class MainActivity extends ComponentActivity {
     private static final String TAG = "HysilensWebView";
@@ -38,15 +48,25 @@ public final class MainActivity extends ComponentActivity {
     private static final String APP_URL = "https://" + HOST + INDEX_PATH;
     private static final String HANDLE_BACK =
             "typeof window.hysilensBack === 'function' && window.hysilensBack() === true";
+    private static final String STATE_FILE_CHOOSER_OPEN = "studyFileChooserOpen";
+    private static final String[] DOCUMENT_MIME_TYPES = {
+            "text/html", "application/xhtml+xml", "text/plain", "application/octet-stream"
+    };
 
     private FrameLayout root;
     private WebView webView;
     private View failureView;
     private boolean backPending;
+    private boolean fileChooserOpen;
+    private ValueCallback<Uri[]> fileChooserCallback;
+    private final ActivityResultLauncher<Intent> fileChooserLauncher = registerForActivityResult(
+            new ActivityResultContracts.StartActivityForResult(), this::onFileChooserResult);
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        fileChooserOpen = savedInstanceState != null
+                && savedInstanceState.getBoolean(STATE_FILE_CHOOSER_OPEN);
         root = new FrameLayout(this);
         root.setBackgroundColor(getColor(R.color.surface));
         if (Build.VERSION.SDK_INT >= 35) {
@@ -90,6 +110,7 @@ public final class MainActivity extends ComponentActivity {
             settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
             updateTextZoom(getResources().getConfiguration());
             webView.setWebViewClient(new LocalWebViewClient(loader));
+            webView.setWebChromeClient(new StudyWebChromeClient());
             root.addView(webView, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
             webView.loadUrl(APP_URL);
@@ -118,6 +139,91 @@ public final class MainActivity extends ComponentActivity {
     private static WebResourceResponse emptyResponse(int status, String reason) {
         return new WebResourceResponse("text/plain", "UTF-8", status, reason,
                 Collections.emptyMap(), new ByteArrayInputStream(new byte[0]));
+    }
+
+    private static boolean acceptsHtml(String[] acceptTypes) {
+        for (String type : acceptTypes) {
+            if (type != null) {
+                switch (type.trim().toLowerCase(Locale.ROOT)) {
+                    case ".html":
+                    case ".htm":
+                    case "text/html":
+                    case "application/xhtml+xml":
+                        return true;
+                    default:
+                        break;
+                }
+            }
+        }
+        return false;
+    }
+
+    private final class StudyWebChromeClient extends WebChromeClient {
+        @Override
+        public boolean onShowFileChooser(
+                WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
+            String currentUrl = view.getUrl();
+            Uri page = currentUrl == null ? Uri.EMPTY : Uri.parse(currentUrl);
+            if (fileChooserOpen || view != webView || failureView != null || isFinishing()
+                    || !isPackagedResource(page) || !INDEX_PATH.equals(page.getPath())
+                    || params.getMode() != FileChooserParams.MODE_OPEN || params.isCaptureEnabled()
+                    || !acceptsHtml(params.getAcceptTypes())) {
+                callback.onReceiveValue(null);
+                return true;
+            }
+
+            // Providers may report an HTML file as plain text or generic binary.
+            // The study page verifies the selected file name and parses only its data.
+            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                    .addCategory(Intent.CATEGORY_OPENABLE)
+                    .setType("*/*")
+                    .putExtra(Intent.EXTRA_MIME_TYPES, DOCUMENT_MIME_TYPES)
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            fileChooserCallback = callback;
+            fileChooserOpen = true;
+            try {
+                fileChooserLauncher.launch(intent);
+            } catch (ActivityNotFoundException | SecurityException error) {
+                fileChooserOpen = false;
+                completeFileChooser(null);
+                Log.w(TAG, "Unable to launch the system document picker", error);
+                Toast.makeText(MainActivity.this, R.string.file_picker_unavailable,
+                        Toast.LENGTH_LONG).show();
+            }
+            return true;
+        }
+    }
+
+    private void onFileChooserResult(ActivityResult result) {
+        fileChooserOpen = false;
+        Uri document = result.getResultCode() == RESULT_OK
+                ? selectedDocument(result.getData()) : null;
+        completeFileChooser(document);
+    }
+
+    private static Uri selectedDocument(Intent data) {
+        if (data == null) {
+            return null;
+        }
+        Uri document = data.getData();
+        ClipData clip = data.getClipData();
+        if (clip != null) {
+            if (clip.getItemCount() != 1) {
+                return null;
+            }
+            if (document == null) {
+                document = clip.getItemAt(0).getUri();
+            }
+        }
+        return document != null && "content".equals(document.getScheme()) ? document : null;
+    }
+
+    private void completeFileChooser(Uri document) {
+        ValueCallback<Uri[]> callback = fileChooserCallback;
+        fileChooserCallback = null;
+        if (callback != null) {
+            callback.onReceiveValue(document == null ? null : new Uri[]{document});
+        }
     }
 
     private final class LocalWebViewClient extends WebViewClient {
@@ -222,6 +328,12 @@ public final class MainActivity extends ComponentActivity {
         super.onPause();
     }
 
+    @Override
+    protected void onSaveInstanceState(Bundle outState) {
+        outState.putBoolean(STATE_FILE_CHOOSER_OPEN, fileChooserOpen);
+        super.onSaveInstanceState(outState);
+    }
+
     private void handleBack() {
         if (backPending || isFinishing()) {
             return;
@@ -244,6 +356,7 @@ public final class MainActivity extends ComponentActivity {
         if (webView != null) {
             WebView discarded = webView;
             webView = null;
+            completeFileChooser(null);
             root.removeView(discarded);
             discarded.destroy();
         }

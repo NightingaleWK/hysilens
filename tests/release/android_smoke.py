@@ -7,11 +7,15 @@ from pathlib import Path
 import re
 import subprocess
 import time
+from uuid import uuid4
 import xml.etree.ElementTree as ET
 import zipfile
 
 
-ACTIVITY = "io.github.nightingalewk.hysilens.MainActivity"
+APP_PACKAGE = "io.github.nightingalewk.hysilens"
+ACTIVITY = f"{APP_PACKAGE}.MainActivity"
+APP_PACKAGES = (APP_PACKAGE, f"{APP_PACKAGE}.debug")
+DOCUMENT_PICKERS = ("com.android.documentsui", "com.google.android.documentsui")
 SMOKE_FAILURES = (
     OSError, ValueError, ET.ParseError, subprocess.SubprocessError, zipfile.BadZipFile,
 )
@@ -37,6 +41,8 @@ class Emulator:
     def verify_device(self):
         if not re.fullmatch(r"emulator-[0-9]+", self.serial):
             raise ValueError("An explicit Android emulator serial is required")
+        if self.package not in APP_PACKAGES:
+            raise ValueError("Select the Hysilens release or debug package")
         if "1" not in {self.shell("getprop", key) for key in ("ro.kernel.qemu", "ro.boot.qemu")}:
             raise ValueError("ADB target does not identify itself as an emulator")
         installed = self.shell("pm", "list", "packages", self.package).splitlines()
@@ -79,28 +85,29 @@ class Emulator:
             raise ValueError("Installed versionCode differs from the packaged version")
         return metadata
 
-    def view(self):
+    def view(self, packages):
         output = self.shell("uiautomator", "dump", self.dump_path)
         if "ERROR" in output:
             return []
         root = ET.fromstring(self.shell("cat", self.dump_path))
-        return [node.attrib for node in root.iter("node") if node.get("package") == self.package]
+        return [node.attrib for node in root.iter("node") if node.get("package") in packages]
 
-    def find(self, label, *, wait=40):
+    def find(self, label, *, packages=None, wait=40):
+        packages = packages or (self.package,)
         deadline = time.monotonic() + wait
         while True:
-            nodes = self.view()
+            nodes = self.view(packages)
             for node in nodes:
                 for key in ("text", "content-desc"):
                     if " ".join(node.get(key, "").split()) == label:
                         return node
             if time.monotonic() >= deadline:
                 visible = [node.get("text") or node.get("content-desc") for node in nodes]
-                raise ValueError(f"Did not see {label!r}. Visible app labels: {list(filter(None, visible))}")
+                raise ValueError(f"Did not see {label!r} in {packages}. Visible labels: {list(filter(None, visible))}")
             time.sleep(1)
 
-    def tap(self, label):
-        node = self.find(label)
+    def tap(self, label, *, packages=None):
+        node = self.find(label, packages=packages)
         bounds = re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", node.get("bounds", ""))
         if bounds is None:
             raise ValueError(f"No screen bounds for {label!r}")
@@ -108,6 +115,20 @@ class Emulator:
         if left >= right or top >= bottom:
             raise ValueError(f"Control {label!r} is outside the viewport")
         self.shell("input", "tap", str((left + right) // 2), str((top + bottom) // 2))
+
+    def import_catalog(self, remote_html):
+        self.find("导入学习资料")
+        self.tap("导入 HTML")
+        self.find("Show roots", packages=DOCUMENT_PICKERS)
+        self.shell("input", "keyevent", "KEYCODE_BACK")
+        self.find("导入学习资料")
+
+        self.tap("导入 HTML")
+        self.tap("Show roots", packages=DOCUMENT_PICKERS)
+        self.tap("Downloads", packages=DOCUMENT_PICKERS)
+        self.tap(remote_html.name, packages=DOCUMENT_PICKERS)
+        self.find("当前范围 · 6 项")
+        print("Fresh start, picker cancellation, and offline HTML import passed.", flush=True)
 
     def report_launch_diagnostics(self):
         commands = (
@@ -122,7 +143,7 @@ class Emulator:
                 print(f"Could not read {command[0]} diagnostics: {error}", flush=True)
 
 
-def exercise(device, apk, upgrade):
+def exercise(device, apk, upgrade, import_html):
     device.verify_device()
     webview = device.shell("dumpsys", "webviewupdate")
     package_line = next(
@@ -136,11 +157,14 @@ def exercise(device, apk, upgrade):
     if api < 28:
         device.connect_legacy_system_shell()
     airplane = device.shell("settings", "get", "global", "airplane_mode_on")
+    remote_html = Path(f"/sdcard/Download/hysilens-{uuid4().hex[:12]}.html")
     try:
         device.set_airplane_mode(True, api)
+        device.shell("mkdir", "-p", str(remote_html.parent))
+        device.adb("push", str(import_html), str(remote_html))
         first = device.install(apk)
         device.launch()
-        device.find("筛选")
+        device.import_catalog(remote_html)
         device.tap("练习")
         device.find("随机抽考")
         device.shell("input", "keyevent", "KEYCODE_BACK")
@@ -176,20 +200,26 @@ def exercise(device, apk, upgrade):
         device.report_launch_diagnostics()
         raise
     finally:
-        device.shell("rm", "-f", device.dump_path)
-        if airplane != "1":
-            device.set_airplane_mode(False, api)
+        try:
+            device.shell("rm", "-f", device.dump_path, str(remote_html))
+        finally:
+            if airplane != "1":
+                device.set_airplane_mode(False, api)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--apk", type=Path, required=True)
+    parser.add_argument("--import-html", type=Path, required=True)
     parser.add_argument("--upgrade-apk", type=Path)
     parser.add_argument("--serial", default="emulator-5554")
-    parser.add_argument("--package", default=ACTIVITY.rsplit(".", 1)[0])
+    parser.add_argument("--package", choices=APP_PACKAGES, default=APP_PACKAGE)
     args = parser.parse_args()
+    for path in (args.apk, args.import_html, args.upgrade_apk):
+        if path is not None and not path.is_file():
+            parser.error(f"File not found: {path}")
     try:
-        exercise(Emulator(args.serial, args.package), args.apk, args.upgrade_apk)
+        exercise(Emulator(args.serial, args.package), args.apk, args.upgrade_apk, args.import_html)
     except subprocess.CalledProcessError as exc:
         parser.exit(1, f"Android command failed: {exc.output}\n")
     except SMOKE_FAILURES as exc:

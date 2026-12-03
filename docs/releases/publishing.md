@@ -1,6 +1,6 @@
 # Android 正式发布
 
-完成首版内容与目标真机验收后，在将要发布的提交中准备核准的图样与 JSON、version.json 和对应的版本说明。正式发布工作流从该提交打包完整学习资料，常规 CI 可用明确标记的测试资料执行同样的练习流程。
+在将要发布的提交中准备 `version.json` 和对应的版本说明。公开 APK 打包界面、应用逻辑和版本信息，学习资料由使用者从手机上导入。CI 检查 `web/data/` 的 Git 跟踪状态，在运行器临时目录生成自制测试 HTML，通过 Android 系统文件选择器导入并验证离线练习。
 
 ## 签名准备
 
@@ -9,7 +9,7 @@
 ## 正式发布
 
 1. 在 GitHub Actions 中手动运行 Release，选择 main，输入 version.json 中的正式版本和已验收提交的完整 64 位十六进制 SHA。
-2. 工作流核对版本与提交，执行 CI，并签名和测试实际 APK。发布作业以一个新标签创建草稿，上传 APK、SHA256SUMS 和 provenance.json，从草稿下载并对照上传字节后公开。
+2. 工作流核对版本与提交，执行 CI，并签名和测试实际 APK。APK 中的 Web 文件逐一与已核准源码对照，`provenance.json` 记录 Web 资产、签名证书和 APK 的 SHA-256 摘要。发布作业用新标签创建草稿，上传 APK、`SHA256SUMS` 和 `provenance.json`，从草稿下载并校验文件后公开。
 3. 查阅运行结果中的公开下载验证。从 Release 下载实际 APK，在目标真机上确认安装和飞行模式学习。后续版本使用递增的 Android versionCode。
 
 ## 中断恢复

@@ -1,5 +1,35 @@
 'use strict';
 
+const { createHash } = require('node:crypto');
+const { deflateSync } = require('node:zlib');
+
+function pngChunk(name, data) {
+  const payload = Buffer.concat([Buffer.from(name, 'ascii'), data]);
+  let crc = 0xffffffff;
+  for (const byte of payload) {
+    crc ^= byte;
+    for (let bit = 0; bit < 8; bit += 1) {
+      crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
+    }
+  }
+  const chunk = Buffer.alloc(payload.length + 8);
+  chunk.writeUInt32BE(data.length);
+  payload.copy(chunk, 4);
+  chunk.writeUInt32BE((crc ^ 0xffffffff) >>> 0, chunk.length - 4);
+  return chunk;
+}
+
+function png(id, index) {
+  const header = Buffer.from('00000001000000010806000000', 'hex');
+  const color = createHash('sha256').update(`${id}-${index}`).digest();
+  const pixel = deflateSync(Buffer.from([0, color[0], color[1], color[2], 255]));
+  const bytes = Buffer.concat([
+    Buffer.from('89504e470d0a1a0a', 'hex'), pngChunk('IHDR', header),
+    pngChunk('IDAT', pixel), pngChunk('IEND', Buffer.alloc(0))
+  ]);
+  return 'data:image/png;base64,' + bytes.toString('base64');
+}
+
 function sign(id, name, category, priority, flags = [], links = [], imageCount = 1) {
   return {
     id, name, category, priority, flags, links,
@@ -13,15 +43,14 @@ function sign(id, name, category, priority, flags = [], links = [], imageCount =
     oral: '这是测试条目。' + name,
     basis: '合成测试记录',
     note: '',
-    images: Array.from({ length: imageCount }, (_, index) => `data/images/${id}-${index + 1}.png`)
+    images: Array.from({ length: imageCount }, (_, index) => png(id, index))
   };
 }
 
 function fixture() {
   return {
     schemaVersion: 1,
-    contentVersion: 'fixture',
-    kind: 'fixture',
+    fileName: '测试学习资料.html',
     items: [
       sign('G1-01', '测试警告甲', '警告', '核心'),
       sign('G1-07', '测试警告乙', '警告', '核心', ['新增', '图样修改'], ['E4-02']),
@@ -36,4 +65,12 @@ function fixture() {
   };
 }
 
-module.exports = { fixture };
+function fixtureHTML(data = fixture()) {
+  const entries = JSON.stringify(data.items).replace(/<\//g, '<\\/');
+  return `<!doctype html><html><body>
+    <img src="https://example.invalid/fixture-only.png" alt="">
+    <script>const DATA = ${entries}; window.importedScriptRan = true;</script>
+  </body></html>`;
+}
+
+module.exports = { fixture, fixtureHTML };

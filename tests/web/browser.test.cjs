@@ -6,15 +6,15 @@ const { createServer } = require('node:http');
 const { readFileSync } = require('node:fs');
 const path = require('node:path');
 const { chromium } = require('playwright');
-const { fixture } = require('./fixture.cjs');
+const { fixture, fixtureHTML } = require('./fixture.cjs');
 
 const web = path.resolve(__dirname, '../../web');
-const key = 'hysilens.fixture.v1';
-const raster = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==', 'base64');
+const key = 'hysilens.study.v1';
 const staticFiles = {
   '/': ['index.html', 'text/html; charset=utf-8'],
   '/style.css': ['style.css', 'text/css; charset=utf-8'],
   '/engine.js': ['engine.js', 'text/javascript; charset=utf-8'],
+  '/catalog.js': ['catalog.js', 'text/javascript; charset=utf-8'],
   '/app.js': ['app.js', 'text/javascript; charset=utf-8']
 };
 let server;
@@ -22,23 +22,15 @@ let browser;
 let origin;
 
 before(async () => {
-  const data = fixture();
-  const images = new Set(data.items.flatMap((item) => item.images.map((name) => '/' + name)));
   server = createServer((request, response) => {
     const url = new URL(request.url, 'http://127.0.0.1');
     const file = staticFiles[url.pathname];
     if (file) {
       response.writeHead(200, { 'Content-Type': file[1] });
       response.end(readFileSync(path.join(web, file[0])));
-    } else if (url.pathname === '/data/signs.json') {
-      response.writeHead(200, { 'Content-Type': 'application/json' });
-      response.end(JSON.stringify(data));
     } else if (url.pathname === '/app-version.json') {
       response.writeHead(200, { 'Content-Type': 'application/json' });
       response.end(JSON.stringify({ version: '0.1.0', versionCode: 1 }));
-    } else if (images.has(url.pathname)) {
-      response.writeHead(200, { 'Content-Type': 'image/png' });
-      response.end(raster);
     } else {
       response.writeHead(404).end();
     }
@@ -60,7 +52,10 @@ async function openPage(t, options = {}) {
   const external = [];
   await context.route('**/*', (route) => {
     const requested = new URL(route.request().url());
-    if (requested.origin === origin) return route.continue();
+    if (requested.origin === origin) {
+      assert.ok(staticFiles[requested.pathname] || requested.pathname === '/app-version.json');
+      return route.continue();
+    }
     external.push(requested.href);
     return route.abort();
   });
@@ -73,8 +68,20 @@ async function openPage(t, options = {}) {
     assert.deepEqual(external, [], 'all resources are served locally');
   });
   await page.goto(origin);
-  await page.getByText('当前范围 · 6 项', { exact: true }).waitFor();
+  await page.getByRole('heading', { name: '导入学习资料' }).waitFor();
+  if (options.import !== false) {
+    await selectFixture(page);
+    await page.getByText('当前范围 · 6 项', { exact: true }).waitFor();
+  }
   return page;
+}
+
+async function selectFixture(page, data = fixture()) {
+  await page.locator('#catalog-file').setInputFiles({
+    name: data.fileName,
+    mimeType: 'text/html',
+    buffer: Buffer.from(fixtureHTML(data))
+  });
 }
 
 test('catalog details support zoom, source links, Android back, combined filters and readable narrow layout', async (t) => {
@@ -82,7 +89,8 @@ test('catalog details support zoom, source links, Android back, combined filters
   assert.equal(await page.locator('.sign-card').count(), 6);
   await page.waitForFunction(() => document.querySelector('.sign-card img').naturalWidth > 0);
   await page.getByRole('button', { name: '资料说明' }).click();
-  await page.getByText('资料版本 fixture · 应用 v0.1.0').waitFor();
+  await page.getByText('应用 v0.1.0', { exact: true }).waitFor();
+  await page.getByText('测试学习资料.html', { exact: true }).waitFor();
   await page.getByRole('button', { name: '关闭', exact: true }).click();
 
   await page.locator('#card-G1-07').click();
@@ -166,8 +174,8 @@ test('five-question run keeps the exact queue across reload and supports marking
   await page.getByText('暂无错题。').waitFor();
 });
 
-test('read errors keep the previous persisted data intact and a write can be retried', async (t) => {
-  const invalid = await openPage(t, { setup: () => { localStorage.setItem('hysilens.fixture.v1', '{invalid'); } });
+test('progress read errors retain the persisted data and a write can be retried', async (t) => {
+  const invalid = await openPage(t, { setup: () => { localStorage.setItem('hysilens.study.v1', '{invalid'); } });
   await invalid.getByText('本机记录无法读取，本次进度暂存在页面中。').waitFor();
   await invalid.locator('#card-G1-01').click();
   await invalid.getByRole('button', { name: '加入错题', exact: true }).click();
@@ -190,4 +198,122 @@ test('read errors keep the previous persisted data intact and a write can be ret
   await page.reload();
   await page.getByRole('button', { name: '错题', exact: true }).click();
   await page.getByText('1 项待复习').waitFor();
+});
+
+test('first-run chooser, bad file and cancellation leave the import usable', async (t) => {
+  const page = await openPage(t, { import: false });
+  assert.equal(await page.locator('#tab-bar').isVisible(), false);
+  assert.equal(await page.evaluate(() => window.hysilensBack()), false);
+  const pickerOpening = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: '导入 HTML', exact: true }).click();
+  const picker = await pickerOpening;
+  assert.equal(picker.isMultiple(), false);
+  await picker.setFiles([]);
+  await page.getByRole('heading', { name: '导入学习资料' }).waitFor();
+  await page.locator('#catalog-file').setInputFiles({
+    name: '错误.pdf', mimeType: 'application/pdf', buffer: Buffer.from('not HTML')
+  });
+  await page.getByText('导入失败。请选择 .html 或 .htm 离线学习文件。').waitFor();
+
+  const validName = '错误的网页.html';
+  await page.locator('#catalog-file').setInputFiles({
+    name: validName, mimeType: 'text/html', buffer: Buffer.from('<p>一般网页</p>')
+  });
+  await page.getByText('导入失败。文件中没有找到安全标志学习数据。请选用离线学习 HTML。').waitFor();
+  await selectFixture(page);
+  await page.getByText('已导入 9 项标志。', { exact: true }).waitFor();
+  assert.equal(await page.evaluate(() => window.importedScriptRan), undefined);
+  await page.reload();
+  await page.getByText('当前范围 · 6 项', { exact: true }).waitFor();
+  assert.equal(await page.getByRole('button', { name: '导入 HTML', exact: true }).count(), 0);
+});
+
+test('secondary import preserves progress and a failed or aborted import preserves the previous active bank', async (t) => {
+  const page = await openPage(t, { setup: () => {
+    const originalPut = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (...args) {
+      const request = originalPut.apply(this, args);
+      if (window.testAbortCatalog && this.name === 'catalogs') {
+        request.addEventListener('success', () => request.transaction.abort(), { once: true });
+      }
+      return request;
+    };
+    const originalRead = FileReader.prototype.readAsText;
+    FileReader.prototype.readAsText = function (...args) {
+      if (window.testFailRead) {
+        setTimeout(() => this.dispatchEvent(new Event('error')), 0);
+      } else originalRead.apply(this, args);
+    };
+  } });
+
+  await page.locator('#card-G1-01').click();
+  await page.getByRole('button', { name: '加入错题', exact: true }).click();
+  await page.getByRole('button', { name: '资料说明' }).click();
+  const replacement = fixture();
+  replacement.fileName = '另一份学习资料.html';
+  replacement.items[0].name = '替换后的测试标志';
+
+  await page.evaluate(() => { window.testFailRead = true; });
+  await selectFixture(page, replacement);
+  await page.getByRole('dialog').getByText('导入失败。读取文件失败，请重新选择。', { exact: true }).waitFor();
+  await page.evaluate(() => { window.testFailRead = false; });
+  const broken = fixture();
+  broken.items[0].images[0] = 'data:image/png;base64,iVBORw0KGgo=';
+  await selectFixture(page, broken);
+  await page.getByRole('dialog').getByText('导入失败。内嵌 JPEG 或 PNG 图样无法打开。', { exact: true }).waitFor();
+
+  const cancel = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: '导入 HTML', exact: true }).click();
+  await (await cancel).setFiles([]);
+  await page.getByRole('dialog').getByText('测试学习资料.html', { exact: true }).waitFor();
+
+  await page.evaluate(() => { window.testAbortCatalog = true; });
+  await selectFixture(page, replacement);
+  await page.getByRole('dialog').getByText('导入失败。无法保存资料到手机。请确认本机存储可用后重试。', { exact: true }).waitFor();
+  await page.reload();
+  await page.locator('#card-G1-01').getByText('测试警告甲', { exact: true }).waitFor();
+  await page.locator('#card-G1-01').getByText('待复习', { exact: true }).waitFor();
+  await page.getByRole('button', { name: '资料说明' }).click();
+  await selectFixture(page, replacement);
+  await page.locator('#card-G1-01').getByText('替换后的测试标志', { exact: true }).waitFor();
+  await page.locator('#card-G1-01').getByText('待复习', { exact: true }).waitFor();
+  await page.reload();
+  await page.locator('#card-G1-01').getByText('替换后的测试标志', { exact: true }).waitFor();
+  await page.locator('#card-G1-01').getByText('待复习', { exact: true }).waitFor();
+  await page.getByRole('button', { name: '资料说明' }).click();
+  await page.getByRole('dialog').getByText(replacement.fileName, { exact: true }).waitFor();
+});
+
+test('unavailable catalog storage reports a nonpersistent import failure', async (t) => {
+  const page = await openPage(t, { import: false, setup: () => {
+    Object.defineProperty(window, 'indexedDB', { value: undefined });
+  } });
+  await page.getByText('无法读取本机资料。你可以重试或重新导入 HTML。').waitFor();
+  await page.getByRole('button', { name: '重试读取本机资料' }).waitFor();
+  await selectFixture(page);
+  await page.getByText('导入失败。无法保存资料到手机。请确认本机存储可用后重试。').waitFor();
+  assert.equal(await page.locator('#tab-bar').isVisible(), false);
+});
+
+test('the local study file opens 226 signs and survives a reload', { skip: !process.env.HYSILENS_FULL_QA_HTML }, async (t) => {
+  const page = await openPage(t, { import: false });
+  await page.locator('#catalog-file').setInputFiles(process.env.HYSILENS_FULL_QA_HTML);
+  await page.getByText('已导入 226 项标志。', { exact: true }).waitFor({ timeout: 30000 });
+  await page.getByText('当前范围 · 60 项', { exact: true }).waitFor();
+  assert.equal(await page.locator('.sign-card').count(), 60);
+  const imageCount = await page.evaluate(() => new Promise((resolve, reject) => {
+    const db = indexedDB.open('hysilens.catalog', 1);
+    db.onerror = () => reject(db.error);
+    db.onsuccess = () => {
+      const request = db.result.transaction('catalogs').objectStore('catalogs').get('active');
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => {
+        resolve(request.result.items.reduce((size, item) => size + item.images.length, 0));
+        db.result.close();
+      };
+    };
+  }));
+  assert.equal(imageCount, 228);
+  await page.reload();
+  await page.getByText('当前范围 · 60 项', { exact: true }).waitFor();
 });

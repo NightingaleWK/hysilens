@@ -40,14 +40,14 @@ jobs:
           python3 tools/release_guard.py ci
           python3 tools/version.py check --against-git-tags
 
-      - name: Check packaged content
+      - name: Check the study materials boundary and generate synthetic import HTML
         run: |
-          if git ls-files --error-unmatch web/data/signs.json >/dev/null 2>&1; then
-            python3 tools/check_content.py
-          else
-            python3 tools/import_content.py --fixture
-            python3 tools/check_content.py --fixture
+          tracked_data="$(git ls-files -- web/data)"
+          if [ -n "$tracked_data" ]; then
+            echo 'Public source must exclude web/data/.' >&2
+            exit 1
           fi
+          python3 tools/make_import_fixture.py "$RUNNER_TEMP/hysilens-smoke.html"
 
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
@@ -90,7 +90,7 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      - name: Verify offline practice, restart, and upgrade
+      - name: Verify offline HTML import, practice, restart, and upgrade
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: ${{ matrix.api-level }}
@@ -103,6 +103,7 @@ jobs:
             python3 tests/release/android_smoke.py
             --package io.github.nightingalewk.hysilens.debug
             --apk "$RUNNER_TEMP/debug/hysilens-debug.apk"
+            --import-html "$RUNNER_TEMP/hysilens-smoke.html"
             --upgrade-apk "$RUNNER_TEMP/hysilens-upgrade.apk"
 
       - name: Upload the checked debug build
