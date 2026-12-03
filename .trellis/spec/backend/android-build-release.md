@@ -1,0 +1,56 @@
+# Android build and release
+
+## 1. Scope
+
+This contract covers input assets, Android package identity, verification in CI, and publication of a signed APK.
+
+## 2. Commands
+
+```bash
+python3 tools/import_content.py --html study.html --pdf reference.pdf
+python3 tools/check_content.py
+python3 tools/make_import_fixture.py /tmp/hysilens-smoke.html
+python3 tools/version.py check --against-git-tags
+./android/gradlew -p android :app:lintDebug :app:assembleDebug
+```
+
+Use `--fixture` on both content commands when building test materials. The importer also accepts `--reconstructed-json` from a separately verified regeneration.
+
+## 3. Contracts
+
+- Version data is rooted in `version.json`. Gradle sets Manifest versions and generates `assets/app-version.json` from it. A debug-only `-PdebugVersionCode` can exercise an update on an isolated emulator.
+- The package is `io.github.nightingalewk.hysilens`, with a `.debug` suffix for trial builds. The web assets load from `https://appassets.androidplatform.net/assets/`. The APK needs neither INTERNET nor broad storage permissions.
+- The first-run HTML input starts a single `ACTION_OPEN_DOCUMENT` picker from the packaged origin via `WebChromeClient.onShowFileChooser`. Pass the selected `content:` URI to the chooser callback with the temporary read grant. The app keeps normal file and content URL access disabled in WebView.
+- Catalog generation stages and verifies the entire `web/data/` directory for local source comparison. Both build variants include only `app.js`, `catalog.js`, `engine.js`, `index.html`, `style.css` and the generated version asset from the web layer. CI requires `web/data/` to be untracked and passes a separate synthetic HTML document to the emulator test.
+- The signing environment uses `HYSILENS_KEYSTORE`, `HYSILENS_STORE_PASSWORD`, `HYSILENS_KEY_ALIAS`, and `HYSILENS_KEY_PASSWORD`. CI passes signing material only to the approved build job.
+- The manual workflow accepts `version` and `expected_sha`. GitHub advertises a SHA-256 repository, so the full checkout ID has 64 lowercase hexadecimal characters.
+- Release identity covers the approved source, version, Android package and signer. `provenance.json` includes `webAssetsSha256` from the sorted asset-path and file-digest pairs. The draft and anonymous downloads are checked against the built APK bytes, SHA-256 and provenance.
+- Release APK inventory checks compare all bundled web files and the generated version asset. Android build tools may add one `assets/dexopt/baseline.prof` and one `assets/dexopt/baseline.profm`. Unexpected paths and duplicate entries fail verification.
+
+## 4. Validation and errors
+
+| Condition | Behavior |
+| --- | --- |
+| Source HTML has no unambiguous static DATA array | Report an import error and retain the preceding generated bundle. |
+| `web/data/` appears in Git or the APK contains a web asset outside the fixed inventory | CI or APK verification fails before publication. |
+| User cancels the picker or the selection is invalid | Resolve the file callback with an empty result for cancellation or an invalid URI. The web importer reports file validation errors for selected documents. |
+| Any signing variable is set without the complete set | Fail Gradle configuration. |
+| Android reports no available WebView provider during startup | Display a provider recovery message. Smoke test failures report `dumpsys webviewupdate` and relevant logcat tags. |
+| Dispatch SHA, checkout, and approved remote main disagree | Block the formal release. |
+| Tag or Release already exists | Use the versioned recovery instructions and the original verified bytes. |
+
+## 5. Cases
+
+- A fresh debug build asks to import a file. The emulator selects the synthetic HTML from Downloads, then practices offline.
+- The first public candidate contains the import UI and matching package metadata. Study material is supplied by the person using the app after installation.
+- A signed update retains the package, signing identity, and storage origin with a higher version code.
+
+## 6. Tests
+
+Validate the local content catalog, run content and release Python unit checks, and run the web tests. Inspect the actual APK for its asset inventory, version asset, permissions, identity and certificate. Use `tests/release/android_smoke.py --apk APK --import-html HTML` to exercise DocumentsUI, offline practice, process exit and data retention. Add `--upgrade-apk APK` with a higher debug code to test updates. Use an Android 8 test image with an active WebView provider. Recheck the public Release download and record the verification environment.
+
+## 7. Version example
+
+`version.json` is edited before creating the approved commit. Both the displayed version and the manifest version are generated from this commit. The Release workflow verifies the full commit ID and reads the published asset back before completion.
+
+Generate the synthetic smoke test HTML in runner temporary storage and push it to the emulator's Downloads folder. Keep the APK build input limited to approved runtime assets.

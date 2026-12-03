@@ -1,6 +1,7 @@
 # Local inputs and machine settings
 /.codex-attachments/
 /.reference/
+/.web-content.lock
 local.properties
 .env
 .env.*
@@ -8,6 +9,7 @@ local.properties
 # Build outputs and caches
 /.gradle/
 /dist/
+/web/data/
 build/
 node_modules/
 *.apk

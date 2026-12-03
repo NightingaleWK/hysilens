@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">电工安全标志</string>
+    <string name="load_failure">学习页面加载失败，请重试</string>
+    <string name="webview_unavailable">系统 WebView 暂不可用。请启用或更新 Android System WebView 后重试。</string>
+    <string name="file_picker_unavailable">无法打开系统文件选择器。请检查系统的文档应用是否可用。</string>
+    <string name="retry_load">重试</string>
+</resources>

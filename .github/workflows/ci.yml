@@ -1,0 +1,116 @@
+name: Checks
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - api-level: 26
+            # The Android 8 default image did not have an active WebView provider.
+            target: google_apis
+          - api-level: 30
+            target: default
+    steps:
+      - name: Check out the event commit
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check Git object and version
+        run: |
+          git --version
+          python3 tools/release_guard.py ci
+          python3 tools/version.py check --against-git-tags
+
+      - name: Check the study materials boundary and generate synthetic import HTML
+        run: |
+          tracked_data="$(git ls-files -- web/data)"
+          if [ -n "$tracked_data" ]; then
+            echo 'Public source must exclude web/data/.' >&2
+            exit 1
+          fi
+          python3 tools/make_import_fixture.py "$RUNNER_TEMP/hysilens-smoke.html"
+
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: '24'
+
+      - name: Check web, content, and release helpers
+        run: |
+          npm ci
+          npm run check
+          npm test
+          python3 -m unittest discover -s tests/content
+          python3 -m unittest discover -s tests/release
+
+      - name: Check the mobile learning flows in Chromium
+        run: |
+          npx playwright install --with-deps chromium
+          npm run test:browser
+
+      - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install Android platform and build tools
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0"'
+
+      - name: Build the debug APK and a higher-version update
+        run: |
+          ./android/gradlew --no-daemon -p android :app:lintDebug :app:assembleDebug
+          mkdir -p "$RUNNER_TEMP/debug"
+          cp android/app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/debug/hysilens-debug.apk"
+          debug_code="$(python3 -c 'import json; print(json.load(open("version.json"))["versionCode"] + 1)')"
+          ./android/gradlew --no-daemon -p android -PdebugVersionCode="$debug_code" :app:assembleDebug
+          cp android/app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/hysilens-upgrade.apk"
+
+      - name: Enable KVM for the isolated emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules >/dev/null
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Verify offline HTML import, practice, restart, and upgrade
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: ${{ matrix.api-level }}
+          target: ${{ matrix.target }}
+          arch: x86_64
+          profile: pixel_2
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
+          script: >-
+            python3 tests/release/android_smoke.py
+            --package io.github.nightingalewk.hysilens.debug
+            --apk "$RUNNER_TEMP/debug/hysilens-debug.apk"
+            --import-html "$RUNNER_TEMP/hysilens-smoke.html"
+            --upgrade-apk "$RUNNER_TEMP/hysilens-upgrade.apk"
+
+      - name: Upload the checked debug build
+        if: matrix.api-level == 30
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: hysilens-debug
+          path: ${{ runner.temp }}/debug/hysilens-debug.apk
+          if-no-files-found: error
+          retention-days: 14

@@ -2,3 +2,5 @@
 {"file":".trellis/tasks/12-03-android-safety-signs-app/research/study-materials.md","reason":"检查 226 项迁移、错题自评及本机存储的证据边界。"}
 {"file":".trellis/tasks/12-03-android-safety-signs-app/research/exam-standards.md","reason":"复核应用文案、标准版本和图样来源。"}
 {"file":".trellis/tasks/12-03-android-safety-signs-app/research/release.md","reason":"验证版本、APK 签名、升级过程和真实下载成品。"}
+{"file":".trellis/spec/frontend/offline-study-app.md","reason":"复核筛选、练习状态和 Android 返回契约。"}
+{"file":".trellis/spec/backend/android-build-release.md","reason":"复核资料来源、版本、签名及真实发布成品。"}

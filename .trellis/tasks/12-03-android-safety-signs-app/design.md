@@ -9,28 +9,28 @@
 | 位置 | 职责 |
 | --- | --- |
 | `web/` | 图册、看图背诵、随机抽考、错题和本机学习状态 |
-| `web/data/`、`web/images/` | 结构化条目、内容来源和按编号索引的图样 |
+| `web/data/` | 本地教材审查的生成目录，整个目录独立于 Android 打包输入 |
 | `android/` | Android 壳、Gradle Wrapper、应用标识、包内资源和系统交互 |
 | `tools/`、`tests/` | 原件提取、数据核对、版本检查和验收 |
 | `.github/workflows/`、`docs/releases/` | CI、签名发版和用户安装说明 |
 
 ```mermaid
 flowchart LR
-    A["已确认的 HTML 和 PDF"] --> B["条目、图样、来源校对"]
-    B --> C["网页练习界面"]
-    C --> D["Android WebView 本地资源"]
-    C --> E["本机学习状态"]
-    D --> F["签名 APK"]
-    F --> G["GitHub Releases"]
+    A["持有的离线 HTML"] --> B["选取文件并校验"]
+    B --> C["本机题库"]
+    C --> D["离线练习"]
+    D --> E["本机学习状态"]
+    F["Web 应用与 Android 外壳"] --> G["签名 APK"]
+    G --> H["GitHub Releases"]
 ```
 
-Android 把静态资源打包到 APK，使用 `WebViewAssetLoader` 从固定的应用内 HTTPS 源提供页面、脚本、图片及数据。Activity 处理系统返回、系统栏和 WebView 生命周期。应用采用包内资源和本机存储，Manifest 无联网权限；WebView 只打开应用内资源，关闭文件 URL 访问和未经授权的跳转。 [Android 应用内 WebView 内容](https://developer.android.com/develop/ui/views/layout/webapps/load-local-content)
+Android 把界面和逻辑打包到 APK，使用 `WebViewAssetLoader` 从固定的应用内 HTTPS 源提供页面和脚本。Activity 处理系统返回、系统栏、系统文档选择器及 WebView 生命周期。Manifest 无联网权限，WebView 的主页面使用包内资源。本机选择的资料由文件导入流程读取。 [Android 应用内 WebView 内容](https://developer.android.com/develop/ui/views/layout/webapps/load-local-content) · [公开版交付方案](public-import.md)
 
 包名拟定为 `io.github.nightingalewk.hysilens`。最低版本拟定为 Android 8.0（API 26），沿用 himeko 的设备覆盖目标。实施时锁定相互兼容的 JDK、Gradle、AGP、SDK 和 AndroidX 版本，并覆盖最低设备、Android 11 WebView 和当前 API 的边缘到边缘布局。Android 版本与 WebView 能力分别查验。当前 WSL 的 PATH 中未发现 JDK 或 Android SDK 工具，首个托管构建和模拟器验证安排在 GitHub Actions。
 
 ## 内容导入契约
 
-从用户确认的 HTML 静态解析 `DATA` JSON。保留原件摘要和导入版本，将其中的内嵌图片无损解码为本地资源。PDF 用来核对页码、图样和学习分层。原件存放在本机输入目录，公用仓库的内容和发版资源以已核实的分发依据为准。
+从用户选择的离线 HTML 静态解析 `DATA` JSON，逐项校验字段、关联与 JPEG 或 PNG。有效题库以单个快照保存在手机本机的 IndexedDB。PDF 用于人工核对页码、图样和学习分层。应用读取题库与图样时始终可离线使用。
 
 | 字段 | 约定 |
 | --- | --- |
@@ -56,7 +56,7 @@ Android 把静态资源打包到 APK，使用 `WebViewAssetLoader` 从固定的�
 
 ## 构建和发布
 
-常规 CI 检查内容、网页流程、版本和 APK 编译。GitHub Actions 手动发版指定版本及完整的获准 `main` 提交，完成签名构建和 Android 验收后，再让有写权限的发布作业创建新标签及草稿。回下载验证成功后发布 Release。交付件为 `hysilens-v0.1.0.apk`、`SHA256SUMS` 和构建来源记录。版本说明标注支持的 Android 版本、安装方法和专项备考范围。发布时依据目标设备的实际侧载体验和当期开发者验证要求确认安装说明。 [Android 开发者验证](https://developer.android.com/developer-verification)
+常规 CI 从系统文件选择器导入自制测试 HTML，检查网页流程、版本和 APK 编译。GitHub Actions 手动发版指定版本及完整的获准 `main` 提交，完成签名构建、资产清单核对和 Android 验收后，再让有写权限的发布作业创建新标签及草稿。回下载验证成功后发布 Release。交付件为 `hysilens-v0.1.0.apk`、`SHA256SUMS` 和构建来源记录。版本说明包含 Android 支持版本、安装方法和离线导入步骤。 [Android 开发者验证](https://developer.android.com/developer-verification)
 
 hysilens 的 Git 对象格式为 SHA-256，需在 GitHub 托管 runner 上实测校验事件 SHA、检出的 HEAD 和远端提交一致。himeko 使用的 40 位提交校验、私有仓库断言和历史 APK 基线按本仓库条件调整。首版使用全新安装及隔离的同签名升级样本，后续继承真实已发布 APK 回归。 [发版调研](research/release.md)
 
