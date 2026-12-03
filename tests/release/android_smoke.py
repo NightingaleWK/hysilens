@@ -12,6 +12,9 @@ import zipfile
 
 
 ACTIVITY = "io.github.nightingalewk.hysilens.MainActivity"
+SMOKE_FAILURES = (
+    OSError, ValueError, ET.ParseError, subprocess.SubprocessError, zipfile.BadZipFile,
+)
 
 
 class Emulator:
@@ -41,12 +44,12 @@ class Emulator:
             raise ValueError("Use a clean emulator without a pre-installed copy of the app")
 
     def connect_legacy_system_shell(self):
-        # The AOSP Android 8 test image needs a system shell to send the
+        # The Android 8 test image needs a system shell to send the
         # airplane-mode broadcast. verify_device() runs before this step.
         self.adb("root")
         self.adb("wait-for-device")
         if self.shell("id", "-u") != "0":
-            raise ValueError("Airplane mode on Android 8 requires the AOSP test image")
+            raise ValueError("Airplane mode on Android 8 requires a root-enabled emulator image")
 
     def set_airplane_mode(self, enabled, api):
         state = "1" if enabled else "0"
@@ -106,6 +109,18 @@ class Emulator:
             raise ValueError(f"Control {label!r} is outside the viewport")
         self.shell("input", "tap", str((left + right) // 2), str((top + bottom) // 2))
 
+    def report_launch_diagnostics(self):
+        commands = (
+            ("dumpsys", "webviewupdate"),
+            ("logcat", "-d", "-t", "1000", "-s", "HysilensWebView", "WebViewFactory",
+             "WebViewUpdateService", "chromium", "AndroidRuntime"),
+        )
+        for command in commands:
+            try:
+                print(self.shell(*command), flush=True)
+            except (OSError, subprocess.SubprocessError) as error:
+                print(f"Could not read {command[0]} diagnostics: {error}", flush=True)
+
 
 def exercise(device, apk, upgrade):
     device.verify_device()
@@ -157,6 +172,9 @@ def exercise(device, apk, upgrade):
         device.tap("开始复习")
         device.find("第 1 / 1 题")
         print("Offline quiz, system back, restart, and mistakes review passed.", flush=True)
+    except SMOKE_FAILURES:
+        device.report_launch_diagnostics()
+        raise
     finally:
         device.shell("rm", "-f", device.dump_path)
         if airplane != "1":
@@ -174,7 +192,7 @@ def main():
         exercise(Emulator(args.serial, args.package), args.apk, args.upgrade_apk)
     except subprocess.CalledProcessError as exc:
         parser.exit(1, f"Android command failed: {exc.output}\n")
-    except (ValueError, OSError, ET.ParseError, subprocess.TimeoutExpired, zipfile.BadZipFile) as exc:
+    except SMOKE_FAILURES as exc:
         parser.exit(1, f"Android smoke failed: {exc}\n")
 
 
