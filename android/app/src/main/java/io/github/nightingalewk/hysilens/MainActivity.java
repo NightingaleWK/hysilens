@@ -5,6 +5,7 @@ import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.Intent;
 import android.content.res.Configuration;
+import android.graphics.Bitmap;
 import android.graphics.Insets;
 import android.net.Uri;
 import android.os.Build;
@@ -16,6 +17,8 @@ import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
+import android.webkit.WebMessage;
+import android.webkit.WebMessagePort;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
@@ -34,6 +37,7 @@ import androidx.activity.result.ActivityResult;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
 import androidx.webkit.WebViewAssetLoader;
 
 import java.io.ByteArrayInputStream;
@@ -45,7 +49,9 @@ public final class MainActivity extends ComponentActivity {
     private static final String HOST = WebViewAssetLoader.DEFAULT_DOMAIN;
     private static final String ASSETS_PATH = "/assets/";
     private static final String INDEX_PATH = ASSETS_PATH + "index.html";
-    private static final String APP_URL = "https://" + HOST + INDEX_PATH;
+    private static final String APP_ORIGIN = "https://" + HOST;
+    private static final String APP_URL = APP_ORIGIN + INDEX_PATH;
+    private static final Uri AUTHOR_URL = Uri.parse("https://nightingalewk.cn/");
     private static final String HANDLE_BACK =
             "typeof window.hysilensBack === 'function' && window.hysilensBack() === true";
     private static final String STATE_FILE_CHOOSER_OPEN = "studyFileChooserOpen";
@@ -55,7 +61,9 @@ public final class MainActivity extends ComponentActivity {
 
     private FrameLayout root;
     private WebView webView;
+    private WebMessagePort appearancePort;
     private View failureView;
+    private boolean darkAppearance;
     private boolean backPending;
     private boolean fileChooserOpen;
     private ValueCallback<Uri[]> fileChooserCallback;
@@ -68,7 +76,9 @@ public final class MainActivity extends ComponentActivity {
         fileChooserOpen = savedInstanceState != null
                 && savedInstanceState.getBoolean(STATE_FILE_CHOOSER_OPEN);
         root = new FrameLayout(this);
-        root.setBackgroundColor(getColor(R.color.surface));
+        if (Build.VERSION.SDK_INT >= 29) {
+            root.setForceDarkAllowed(false);
+        }
         if (Build.VERSION.SDK_INT >= 35) {
             root.setOnApplyWindowInsetsListener((view, windowInsets) -> {
                 Insets protectedEdges = windowInsets.getInsets(
@@ -81,7 +91,7 @@ public final class MainActivity extends ComponentActivity {
             });
         }
         setContentView(root);
-        WindowCompat.getInsetsController(getWindow(), root).setAppearanceLightNavigationBars(true);
+        applyAppearance(isNight(getResources().getConfiguration()));
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
@@ -101,6 +111,8 @@ public final class MainActivity extends ComponentActivity {
                     .addPathHandler(ASSETS_PATH, new WebViewAssetLoader.AssetsPathHandler(this))
                     .build();
             webView = new WebView(this);
+            webView.setOverScrollMode(View.OVER_SCROLL_NEVER);
+            webView.setBackgroundColor(getColor(darkAppearance ? R.color.surface_dark : R.color.surface));
             WebSettings settings = webView.getSettings();
             // The application runs scripts from its own APK and blocks unhandled requests.
             settings.setJavaScriptEnabled(true);
@@ -246,9 +258,29 @@ public final class MainActivity extends ComponentActivity {
         @Override
         public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
             Uri url = request.getUrl();
+            if (view == webView && failureView == null && APP_URL.equals(view.getUrl())
+                    && request.isForMainFrame() && request.hasGesture()
+                    && "GET".equals(request.getMethod()) && AUTHOR_URL.equals(url)) {
+                openAuthorWebsite();
+                return true;
+            }
             return !request.isForMainFrame()
                     || !isPackagedResource(url)
                     || !INDEX_PATH.equals(url.getPath());
+        }
+
+        @Override
+        public void onPageStarted(WebView view, String url, Bitmap favicon) {
+            if (view == webView) {
+                closeAppearanceChannel();
+            }
+        }
+
+        @Override
+        public void onPageFinished(WebView view, String url) {
+            if (view == webView && failureView == null && APP_URL.equals(url)) {
+                connectAppearance(view);
+            }
         }
 
         @Override
@@ -271,6 +303,73 @@ public final class MainActivity extends ComponentActivity {
         }
     }
 
+    private void openAuthorWebsite() {
+        Intent intent = new Intent(Intent.ACTION_VIEW, AUTHOR_URL).addCategory(Intent.CATEGORY_BROWSABLE);
+        try {
+            startActivity(intent);
+        } catch (ActivityNotFoundException | SecurityException error) {
+            Log.w(TAG, "Unable to open the author website", error);
+            Toast.makeText(this, R.string.open_website_failed, Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private static boolean isNight(Configuration configuration) {
+        return (configuration.uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+    }
+
+    @SuppressWarnings("deprecation")
+    private void applyAppearance(boolean dark) {
+        darkAppearance = dark;
+        int surfaceColor = getColor(dark ? R.color.surface_dark : R.color.surface);
+        root.setBackgroundColor(surfaceColor);
+        if (webView != null) {
+            webView.setBackgroundColor(surfaceColor);
+        }
+        if (Build.VERSION.SDK_INT < 35) {
+            getWindow().setStatusBarColor(surfaceColor);
+            getWindow().setNavigationBarColor(surfaceColor);
+        }
+        WindowInsetsControllerCompat bars = WindowCompat.getInsetsController(getWindow(), root);
+        bars.setAppearanceLightStatusBars(!dark);
+        bars.setAppearanceLightNavigationBars(!dark);
+    }
+
+    private void connectAppearance(WebView view) {
+        closeAppearanceChannel();
+        WebMessagePort[] ports = view.createWebMessageChannel();
+        appearancePort = ports[0];
+        appearancePort.setWebMessageCallback(new WebMessagePort.WebMessageCallback() {
+            @Override
+            public void onMessage(WebMessagePort port, WebMessage message) {
+                if (view != webView || port != appearancePort || failureView != null) {
+                    return;
+                }
+                String mode = message.getData();
+                if ("dark".equals(mode) || "light".equals(mode)) {
+                    applyAppearance("dark".equals(mode));
+                }
+            }
+        });
+        view.postWebMessage(new WebMessage("hysilens-appearance", new WebMessagePort[]{ports[1]}),
+                Uri.parse(APP_ORIGIN));
+        sendSystemAppearance(getResources().getConfiguration());
+    }
+
+    private void sendSystemAppearance(Configuration configuration) {
+        if (appearancePort == null) {
+            applyAppearance(isNight(configuration));
+        } else {
+            appearancePort.postMessage(new WebMessage(isNight(configuration) ? "dark" : "light"));
+        }
+    }
+
+    private void closeAppearanceChannel() {
+        if (appearancePort != null) {
+            appearancePort.close();
+            appearancePort = null;
+        }
+    }
+
     private void showLoadFailure(int message) {
         if (failureView != null || isFinishing()) {
             return;
@@ -288,6 +387,9 @@ public final class MainActivity extends ComponentActivity {
         title.setText(message);
         title.setTextSize(19);
         title.setGravity(Gravity.CENTER);
+        if (darkAppearance) {
+            title.setTextColor(getColor(R.color.foreground_dark));
+        }
         panel.addView(title);
 
         Button retry = new Button(this);
@@ -304,6 +406,7 @@ public final class MainActivity extends ComponentActivity {
     public void onConfigurationChanged(Configuration configuration) {
         super.onConfigurationChanged(configuration);
         updateTextZoom(configuration);
+        sendSystemAppearance(configuration);
     }
 
     private void updateTextZoom(Configuration configuration) {
@@ -353,6 +456,7 @@ public final class MainActivity extends ComponentActivity {
     }
 
     private void disposeWebView() {
+        closeAppearanceChannel();
         if (webView != null) {
             WebView discarded = webView;
             webView = null;

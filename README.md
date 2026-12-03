@@ -1,10 +1,10 @@
 # Hysilens · 电工安全标识练习
 
-面向低压电工证备考的 Android 离线学习工具。图册默认显示核心标志，支持看图口述、随机自评、错题复习和本机续练。正式 APK 通过 [GitHub Releases](https://github.com/NightingaleWK/hysilens/releases) 交付。
+面向低压电工证备考的 Android 离线学习工具。图册默认显示核心标志，可查看两个标准的对应图样。练习可选题库、顺序或随机背诵、自定题量抽考，也能通过题本跳题，在本机续练。正式 APK 通过 [GitHub Releases](https://github.com/NightingaleWK/hysilens/releases) 交付。
 
 ## 手机上使用
 
-在 Android 8.0 或更新的系统上安装 APK。首次打开后选择「导入 HTML」，从手机文件中选取已有的《低压电工安全标志_离线背诵与抽考.html》。导入后图册、练习、错题和进度均在本机离线使用。通过应用内「资料」可以更换本地学习页。
+在 Android 8.0 或更新的系统上安装 APK。首次打开后选择「导入 HTML」，从手机文件中选取已有的《低压电工安全标志_离线背诵与抽考.html》。图册、练习、错题和星标都可以离线使用。「复习」汇集答错的题和手动加星的标志。「设置」中可更换学习资料或切换外观。
 
 ## 本机构建自用 APK
 

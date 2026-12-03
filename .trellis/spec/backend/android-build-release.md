@@ -22,6 +22,8 @@ Use `--fixture` on both content commands when building test materials. The impor
 - Version data is rooted in `version.json`. Gradle sets Manifest versions and generates `assets/app-version.json` from it. A debug-only `-PdebugVersionCode` can exercise an update on an isolated emulator.
 - The package is `io.github.nightingalewk.hysilens`, with a `.debug` suffix for trial builds. The web assets load from `https://appassets.androidplatform.net/assets/`. The APK needs neither INTERNET nor broad storage permissions.
 - The first-run HTML input starts a single `ACTION_OPEN_DOCUMENT` picker from the packaged origin via `WebChromeClient.onShowFileChooser`. Pass the selected `content:` URI to the chooser callback with the temporary read grant. The app keeps normal file and content URL access disabled in WebView.
+- A user gesture to the exact author URL `https://nightingalewk.cn/` from the active packaged main frame opens an `ACTION_VIEW` browser intent. Resource requests continue to use the packaged origin.
+- The Activity sends `hysilens-appearance` with an origin-restricted `WebMessagePort` after the packaged page loads. Android sends `light` or `dark` according to `Configuration.uiMode`. The page replies with its resolved appearance using the same values. Update the background and system bar contrast with the reply from the current port. Close the port when replacing or disposing the page.
 - Catalog generation stages and verifies the entire `web/data/` directory for local source comparison. Default builds include `app.js`, `catalog.js`, `engine.js`, `index.html`, `style.css` and the generated version asset from the web layer. CI requires `web/data/` to be untracked and passes a separate synthetic HTML document to the emulator test.
 - An explicit `-PstudyHtml=<path>` makes the local UTF-8 HTML an input to `PrepareWebAssets`. The task copies those bytes to `assets/study-bank.txt`. The synchronized output directory drops that file when a later build omits the property. Keep authorized source material and the resulting APK on personal devices, for example under the ignored `.reference/` and `dist/` directories. Public builds use the default asset inventory.
 - The signing environment uses `HYSILENS_KEYSTORE`, `HYSILENS_STORE_PASSWORD`, `HYSILENS_KEY_ALIAS`, and `HYSILENS_KEY_PASSWORD`. CI passes signing material only to the approved build job.
@@ -37,6 +39,7 @@ Use `--fixture` on both content commands when building test materials. The impor
 | `web/data/` appears in Git or the APK contains a web asset outside the fixed inventory | CI or APK verification fails before publication. |
 | The local `studyHtml` property names a missing file | Gradle rejects the specified input. |
 | User cancels the picker or the selection is invalid | Resolve the file callback with an empty result for cancellation or an invalid URI. The web importer reports file validation errors for selected documents. |
+| No handler for the author browser intent | Keep the settings dialog available and show a short error toast. |
 | Any signing variable is set without the complete set | Fail Gradle configuration. |
 | Android reports no available WebView provider during startup | Display a provider recovery message. Smoke test failures report `dumpsys webviewupdate` and relevant logcat tags. |
 | Dispatch SHA, checkout, and approved remote main disagree | Block the formal release. |
@@ -46,6 +49,7 @@ Use `--fixture` on both content commands when building test materials. The impor
 
 - A fresh debug build asks to import a file. The emulator selects the synthetic HTML from Downloads, then practices offline.
 - A fresh local APK built with `-PstudyHtml` opens its catalog in airplane mode. The optional asset is a text input for the app's existing static parser.
+- Manual appearance works on Android 8.0 WebView. On Android 11, changing system night mode while the app is open also updates the page and system bars when the preference is `system`.
 - The first public candidate contains the import UI and matching package metadata. Study material is supplied by the person using the app after installation.
 - A signed update retains the package, signing identity, and storage origin with a higher version code.
 
@@ -54,6 +58,8 @@ Use `--fixture` on both content commands when building test materials. The impor
 Validate the local content catalog, run content and release Python unit checks, and run the web tests. Inspect the actual APK for its asset inventory, version asset, permissions, identity and certificate. Use `tests/release/android_smoke.py --apk APK --import-html HTML` to exercise DocumentsUI, offline practice, process exit and data retention. Add `--upgrade-apk APK` with a higher debug code to test updates. Use an Android 8 test image with an active WebView provider. Recheck the public Release download and record the verification environment.
 
 For a local APK with a packaged catalog, run the same smoke script with `--apk APK` on a fresh emulator. For a local signed overlay of the same version code, add `--allow-same-version-upgrade` with `--upgrade-apk APK`. Build a default APK immediately after a local bundle in the same workspace and run the existing public inventory check on it.
+
+Verify the native appearance colors and author intent on the Android 8 and 11 images where available. Trigger the author link through the visible settings screen and verify the external handler receives the full URI. Press system Back to recover the app's previous view. Test a v1 progress snapshot by grading an item in the original APK, installing the new APK over it, and checking the revealed question and wrong-answer list.
 
 ## 7. Version example
 

@@ -6,19 +6,25 @@ The same static UI runs in a browser and Android WebView. Keep learning and revi
 
 ## 2. Interfaces
 
-- `HysilensEngine.decodeBank(raw)` validates the runtime catalog shape and indexes items by permanent ID.
+- `HysilensEngine.decodeBank(raw)` validates the runtime catalog shape and derives the item and relation indexes.
 - `HysilensCatalog.importFile(file)` resolves to a checked catalog. `HysilensCatalog.load()` returns the active catalog or `null`, and `HysilensCatalog.replace(bank)` resolves after its write transaction completes.
+- `comparisonGroups(bank, filters, marks)` returns visible groups of permanent IDs, with G entries before E entries. `comparisonVersions(bank, id)` returns the selected item and its direct counterparts. `comparisonIds(bank)` returns the full comparison question pool in catalog order.
+- `practiceIds(bank, scopes)` returns an ordered union, and `reviewIds(bank, state, list)` returns the members of `mistakes` or `stars` in catalog order. Pass a pool to `createRun(kind, pool, options)` and start it through the reducer.
 - `HysilensEngine.reduce(state, action)` applies local study changes. The page saves the returned snapshot once.
 - `window.hysilensBack()` returns a Boolean. The Android activity calls it for system back and finishes its task at the catalog root.
 
 ## 3. Contracts
 
 - The input is a local UTF-8 `.html` or `.htm` file of at most 32 MiB. Read its static `const DATA = [...];` array as text. Syntax, record fields, unique IDs, links, and embedded JPEG or PNG images must pass validation before saving. All imported content is rendered as escaped text or validated image data.
-- The catalog record has `schemaVersion: 1`, `fileName` and `items`. Store it at the key `active` in the `catalogs` object store in IndexedDB database `hysilens.catalog`, schema version `1`. Build the `byId` index at load time.
+- The catalog record has `schemaVersion: 1`, `fileName` and `items`. Store it at the key `active` in the `catalogs` object store in IndexedDB database `hysilens.catalog`, schema version `1`. Build `byId` and `relations` at load time.
 - At startup, prefer a valid stored catalog. After a successful lookup returns no saved catalog, fetch `./study-bank.txt` as text from the app origin and pass it to `HysilensCatalog.parseHTML`. If that yields no valid catalog, show the import entry. A packaged catalog is read from the APK and only manual imports are written to IndexedDB.
 - Android packages `./app-version.json` with `version` and `versionCode`. Browser development can serve the page without that generated asset.
-- The Web Storage key is `hysilens.study.v1`. A snapshot saves marks, filters, queue, current reveal state and graded results together. The Android asset origin stays fixed across upgrades. A valid replacement opens the core scope and reconciles previous state by ID.
-- Marks are exclusive by ID. Answering correctly places the ID in mastered and clears the wrong mark. Answering incorrectly leaves it in wrong review. A quiz samples at most five unique IDs from its starting range.
+- Comparison groups use explicit G/E links, including valid one-way links, and deduplicate both directions. Search and filters apply together to an individual version. A matching version displays its group. F links belong to related study examples. Each version keeps its own learning ID and source text.
+- Web Storage `hysilens.study.v2` saves the learning snapshot. When v2 is absent, read `hysilens.study.v1` and migrate the saved marks and verifiable results from the one saved run. Keep the v1 bytes for rollback. The Android asset origin is stable across upgrades. A valid replacement opens the core catalog and reconciles learning data by ID.
+- `practice.scopes` accepts `all` or a union of `core`, `revised` and `legacy` (the linked comparison versions). The original catalog search and filters are independent. A quiz defaults to five and takes the selected number of distinct items up to the available pool.
+- Run state contains `token`, `cursor`, `queue`, `bookAnchor` and per-ID `answers`. `answeredCount(run)` counts submitted grades. Grade events require the current run token, the active question ID and its revealed state. Runs finish when every queued ID is graded.
+- `marks` tracks mastered items. `mistakes` records wrong answers, and `stars` records manual selections. `attempts[id]` has cumulative `correct` and `wrong` counts and `last`. Clearing correct members records a list-specific undo and leaves attempts available for the detail view.
+- Web Storage `hysilens.theme` accepts `light`, `dark` or `system`. Resolve `system` using the native WebView setting or the browser media query. Style the interface from the resolved theme and put sign images on a neutral light canvas.
 
 ## 4. Validation and errors
 
@@ -29,16 +35,17 @@ The same static UI runs in a browser and Android WebView. Keep learning and revi
 | Cancelled chooser | Keep the current screen, catalog and progress. |
 | Malformed input, unsupported image, or failed write | Show the import failure and retain the current catalog. |
 | Failed IndexedDB read | Show actions to retry the read or import a local file. Keep the existing progress snapshot available for recovery. |
-| Empty scope | Show a usable empty state. |
-| Unrevealed or already advanced question | Ignore stale grading events. |
-| Saved snapshot contains IDs absent from the catalog | Preserve valid marks and filters. Restore a run only when its queue is valid. |
+| Empty scope | Show the count and prevent starting an empty run. |
+| Unrevealed, graded or stale question | Ignore the grade and preserve the counts. |
+| Saved snapshot contains IDs absent from the catalog | Preserve valid marks, counts and list membership. Restore a run only when its question queue is valid. |
 | Local storage is unavailable or a write fails | Retain the current session and expose a save or recovery action. |
 
 ## 5. Examples
 
 - The complete local study HTML opens the 60 core items on first import. Selecting all levels shows 226 items.
+- The same catalog renders 47 comparison groups and makes their 94 version IDs available to practice. Core and revised topics together form a 115-ID union.
 - Three eligible items produce a three-question quiz with its actual denominator.
-- Answer labels and study hints become accessible after reveal. Before reveal, an image describes its position as a question image.
+- Answer labels, study hints and counterpart versions become accessible after reveal. Before reveal, an image describes its position as a question image. The book uses question numbers and status.
 
 ## 6. Tests
 
@@ -46,10 +53,20 @@ Run `npm run check`, `npm test`, and `npm run test:browser`. Exercise initial im
 
 Exercise a fresh launch with packaged data and a relaunch after manually choosing different data. Verify that the saved catalog wins on relaunch, the retry screen preserves progress during a transient read failure, and the default build offers the importer.
 
+Exercise v1 to v2 restoration, jumping ahead and revisiting a graded question, reopening the book, deduplicated scope selection, both review modes and clearing or undoing the current list. Verify count and membership persistence across a force-stop. Exercise both themes at a narrow viewport and verify the bottom bar position during swipes at both content edges.
+
 ## 7. Import and navigation examples
 
 Resolve `await HysilensCatalog.importFile(file)` and then `await HysilensCatalog.replace(bank)` before showing the new catalog. A cancelled or invalid selection leaves the previous IndexedDB record available on restart.
 
 Use `HysilensCatalog.parseHTML` on the packaged text and activate the resulting catalog through the usual startup path. Reserve `replace` for a valid file explicitly selected by the user.
 
-A detail or overlay returns `true` after scheduling a history back operation. A catalog root returns `false` immediately. Forward that Boolean to the native callback so each back input has one owner.
+A detail or overlay returns `true` after scheduling a history back operation. A catalog root returns `false` immediately. Forward that Boolean to the native callback so each back input has one owner. Store page history scroll and focus from the `#main` scroller. The book stores a question index from the run so changing viewport dimensions still recovers the same part of the queue.
+
+For grading, pass the current token and permanent question ID.
+
+```js
+const next = engine.reduce(state, { type: 'grade', token: state.run.token, id: engine.currentId(state.run), ok: true });
+```
+
+A token from a previous run yields the original state, even when the same ID appears again.
