@@ -54,3 +54,5 @@ Validate the local content catalog, run content and release Python unit checks, 
 `version.json` is edited before creating the approved commit. Both the displayed version and the manifest version are generated from this commit. The Release workflow verifies the full commit ID and reads the published asset back before completion.
 
 Generate the synthetic smoke test HTML in runner temporary storage and push it to the emulator's Downloads folder. Keep the APK build input limited to approved runtime assets.
+
+On the Android 11 test image, use keyboard focus to activate a file row in DocumentsUI. The row handles finger and stylus gestures, while the shell injects a tap with an unspecified tool type. Confirm that focus is on the named file before sending Enter. Preserve the system chooser result as the only source of the imported URI. [Android shell input](https://android.googlesource.com/platform/frameworks/base/+/android-11.0.0_r1/cmds/input/src/com/android/commands/input/Input.java#382) · [DocumentsUI input handling](https://android.googlesource.com/platform/packages/apps/DocumentsUI/+/android-11.0.0_r1/src/com/android/documentsui/dirlist/InputHandlers.java#83)
