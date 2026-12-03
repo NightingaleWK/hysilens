@@ -93,3 +93,39 @@
 ### Status
 
 [OK] **Completed**
+
+
+## Session 4: 准备 Hysilens v0.2.0 发布
+<!-- trellis-session: v=2 fp=495afac0cd86bbf8 -->
+
+**Date**: 2026-12-04
+**Task**: 准备 Hysilens v0.2.0 发布
+**Branch**: `codex/study-experience`
+
+### Summary
+
+归档规范初始化任务，准备学习体验改版的公开 APK 版本和发布说明。
+
+### Main Changes
+
+- 将应用版本更新为 0.2.0，Android versionCode 更新为 2。
+- 归档记录注明通用规范模板和验收清单当时尚未完成。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `53b6321` | chore(release): prepare v0.2.0 |
+
+### Testing
+
+- [OK] 18 项 Node 测试、16 项浏览器测试及 12 项 Python 检查通过。
+- [OK] Android lint 与默认调试构建通过。
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- 合入 main 后触发正式签名发布，并核对公开下载。
