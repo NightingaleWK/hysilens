@@ -1,0 +1,7 @@
+# 题库、本机签名与 APK 基线
+
+- 本机恢复版 HTML 为 8,662,484 字节，SHA-256 `6153b35942a6187c641ed64d4cc9ca03f57be2952990deff27bccdb99b0e8ae2`。现有 `HysilensCatalog.parseHTML` 实际读出 226 项、228 张图，核心 60、重点 66、扩展 57、对照 43。来源计数为 GB 2894—2025 139 项、GB/T 29481—2013 80 项、检修标示牌学习示意 7 项。 [首版验证](../../12-03-android-safety-signs-app/verification.md)
+- 两份本机 PDF 开头四页及末尾两页的可提取文字未找到允许公开再分发的条款。官方条目确认两份标准的发布机构和提供预览、下载的现状。《国家标准管理办法》第十条写明国家标准由批准发布主体享有版权。现有证据可以核对资料出处，尚不足以确认整套裁切图样随公开 APK 分发的权限。 [GB 2894—2025](https://openstd.samr.gov.cn/bzgk/std/newGbInfo?hcno=26CD7C428F2BF6AE971F84D22D7B72BB) · [GB/T 29481—2013](https://openstd.samr.gov.cn/bzgk/std/newGbInfo?hcno=F6BC14CBDDDBAE065EE91A94E7E6EB92) · [国家标准管理办法](https://www.samr.gov.cn/zw/zfxxgk/fdzdgknr/fgs/art/2023/art_49eccc4e3ee4480a970d239500fae513.html)
+- 本机 `dist/hysilens-v0.1.0-trial.apk` 的摘要与首版验证记录一致，重新读取包内可核对 226 项和 228 张图，采用独立的调试包名。`dist/hysilens-v0.1.0.apk` 的摘要也与公开正式包一致，包名 `io.github.nightingalewk.hysilens`，`versionCode=1`，最低 Android 8.0。正式包按固定 Web 清单校验，学习资料由使用者导入。 [首版验证](../../12-03-android-safety-signs-app/verification.md) · [公开发布基线](https://github.com/NightingaleWK/hysilens/releases/tag/v0.1.0)
+- 从本机项目签名材料读取到的公开证书 SHA-256 为 `d2c02630d53743b742d2cc5eb752598e3767f59d7b20074a7523dab17aa977ba`，与正式公开 APK 的记录一致。实际签名结果及已有资料的覆盖安装待本机构建后验证。当前 shell 尚未定位项目所需的 JDK 17 和 Android SDK，本机可见 KVM。 [证书与公开发版流程](../../../../../../docs/releases/publishing.md)
+- `.reference/`、`dist/` 和 `*.apk` 在现有 Git 忽略规则内。实际学习资料和自用 APK 沿用这些本机路径。公开构建的资产校验可以识别任何附加的题库文件。 [Git 忽略规则](../../../../../../.gitignore) · [公开 APK 校验](../../../../../../tools/release_manifest.py)

@@ -34,6 +34,16 @@
     });
   }
 
+  async function loadBundledCatalog() {
+    try {
+      const response = await fetch('./study-bank.txt');
+      if (!response.ok) return null;
+      return library.parseHTML(await response.text(), '内置学习资料.html');
+    } catch (error) {
+      return null;
+    }
+  }
+
   function renderImportStatus() {
     const inAbout = entry && entry.overlay === 'about';
     const notice = $('import-notice');
@@ -381,7 +391,7 @@
 
   function about() {
     return `<div class="current-library"><h3>当前资料</h3><p>${esc(bank.fileName)}</p><small>${bank.items.length} 项标志</small></div>
-      <p>核心、重点、扩展和对照来自已导入的资料。抽考采用自评，实际考核以考点要求为准。</p>
+      <p>核心、重点、扩展和对照来自当前资料。抽考采用自评，实际考核以考点要求为准。</p>
       <p id="about-import-notice" class="notice" role="status" hidden></p>
       <button id="replace-import-button" class="outline-button wide" type="button" data-action="import">导入 HTML</button>
       ${appVersion ? '<p class="version-info">应用 v' + esc(appVersion) + '</p>' : ''}`;
@@ -626,7 +636,9 @@
   window.hysilensBack = back;
 
   let storageFailed = false;
-  const catalogLookup = library.load().catch(function () {
+  const catalogLookup = library.load().then(function (saved) {
+    return saved || loadBundledCatalog();
+  }).catch(function () {
     storageFailed = true;
     return null;
   });

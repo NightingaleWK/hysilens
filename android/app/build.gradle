@@ -23,6 +23,11 @@ abstract class PrepareWebAssets extends DefaultTask {
         }
     }
 
+    @InputFile
+    @Optional
+    @PathSensitive(PathSensitivity.NONE)
+    abstract RegularFileProperty getStudyHtml()
+
     @Input
     abstract Property<String> getAppVersionName()
 
@@ -42,6 +47,11 @@ abstract class PrepareWebAssets extends DefaultTask {
         }
         fileSystemOperations.sync { spec ->
             spec.from(appSources)
+            if (studyHtml.isPresent()) {
+                spec.from(studyHtml) { source ->
+                    source.rename { 'study-bank.txt' }
+                }
+            }
             spec.into(outputDirectory)
         }
         def asset = outputDirectory.file('app-version.json').get().asFile
@@ -56,6 +66,7 @@ abstract class PrepareWebAssets extends DefaultTask {
 def versionFile = rootProject.layout.projectDirectory.file('../version.json')
 def appVersion = new JsonSlurper().parseText(providers.fileContents(versionFile).asText.get())
 def debugVersionOverride = providers.gradleProperty('debugVersionCode').map { it.toInteger() }
+def localStudyHtml = rootProject.layout.file(providers.gradleProperty('studyHtml').map { rootProject.file(it) })
 def releaseSigning = [
     file: providers.environmentVariable('HYSILENS_KEYSTORE'),
     storePassword: providers.environmentVariable('HYSILENS_STORE_PASSWORD'),
@@ -123,6 +134,7 @@ androidComponents {
         def sourceWebDirectory = rootProject.layout.projectDirectory.dir('../web')
         def taskProvider = tasks.register("prepare${variant.name.capitalize()}WebAssets", PrepareWebAssets) {
             webDirectory.set(sourceWebDirectory)
+            studyHtml.set(localStudyHtml)
             appVersionName.set(appVersion.version)
             appVersionCode.set(versionCodeForVariant)
             outputDirectory.set(appAssetDir)

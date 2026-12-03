@@ -6,12 +6,24 @@
 
 在 Android 8.0 或更新的系统上安装 APK。首次打开后选择「导入 HTML」，从手机文件中选取已有的《低压电工安全标志_离线背诵与抽考.html》。导入后图册、练习、错题和进度均在本机离线使用。通过应用内「资料」可以更换本地学习页。
 
+## 本机构建自用 APK
+
+配置下文的 Android 工具链和本机签名后，在构建时传入学习 HTML 的绝对路径。
+
+```bash
+./android/gradlew -p android -PstudyHtml="/absolute/path/to/学习页.html" :app:assembleRelease
+```
+
+签名读取 `HYSILENS_KEYSTORE`、`HYSILENS_STORE_PASSWORD`、`HYSILENS_KEY_ALIAS` 和 `HYSILENS_KEY_PASSWORD`。把生成的 `android/app/build/outputs/apk/release/app-release.apk` 保存到本机 `dist/`，从自己的设备安装。首次启动可直接使用包内题库。覆盖已有正式版时需使用相同的包名和签名，且版本代码至少与已安装版本相同。应用会优先使用手机上已导入的资料。
+
+题库原件和自用 APK 保存在个人设备上。公开发布使用默认构建参数，安装后通过「导入 HTML」使用资料。
+
 ## 版本管理
 
 - `main` 记录项目基线和合入的改动，开发改动通过分支和 pull request 合入。
 - `version.json` 是版本号的唯一来源。首版为 `0.1.0`，Android `versionCode` 为 `1`。每个新发布的 APK 使用递增的 `versionCode`。
 - 正式版本为通过验收的指定提交创建 `v<版本号>` 标签，在 [GitHub Releases](https://github.com/NightingaleWK/hysilens/releases) 提供签名 APK。已发布的标签和 APK 保持可追溯。
-- 签名材料与本机输入文件保存在仓库之外，构建产物通过发布附件交付。
+- 签名材料与本机输入文件保存在仓库之外。正式 APK 通过发布附件交付，自用 APK 保存在本机。
 
 ## 项目记录
 
@@ -34,6 +46,6 @@ npx playwright install chromium
 npm run test:browser
 ```
 
-本机审查学习资料时，可用 `python3 tools/import_content.py --html <学习页.html> --pdf <参考图册.pdf>` 提取资料，再运行 `python3 tools/check_content.py`。原件和本机生成的 `web/data/` 用于核对素材。Android 端在安装后从用户选择的文件读取题库。
+本机审查学习资料时，可用 `python3 tools/import_content.py --html <学习页.html> --pdf <参考图册.pdf>` 提取资料，再运行 `python3 tools/check_content.py`。原件和本机生成的 `web/data/` 用于核对素材。公开 APK 从使用者选择的文件读取题库。
 
 Android 使用 JDK 17、Android SDK Platform 36、Build Tools 36.0.0 和项目自带的 Gradle Wrapper。配置 SDK 后运行 `./android/gradlew -p android :app:lintDebug :app:assembleDebug`，得到 `android/app/build/outputs/apk/debug/app-debug.apk`。 [签名和发布流程](docs/releases/publishing.md)

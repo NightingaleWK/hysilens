@@ -176,7 +176,7 @@ class Emulator:
                 print(f"Could not read {command[0]} diagnostics: {error}", flush=True)
 
 
-def exercise(device, apk, upgrade, import_html):
+def exercise(device, apk, upgrade, import_html, *, allow_same_version_upgrade=False):
     device.verify_device()
     webview = device.shell("dumpsys", "webviewupdate")
     package_line = next(
@@ -190,14 +190,19 @@ def exercise(device, apk, upgrade, import_html):
     if api < 28:
         device.connect_legacy_system_shell()
     airplane = device.shell("settings", "get", "global", "airplane_mode_on")
-    remote_html = Path(f"/sdcard/Download/hysilens-{uuid4().hex[:12]}.html")
+    remote_html = Path(f"/sdcard/Download/hysilens-{uuid4().hex[:12]}.html") if import_html is not None else None
     try:
         device.set_airplane_mode(True, api)
-        device.shell("mkdir", "-p", str(remote_html.parent))
-        device.adb("push", str(import_html), str(remote_html))
+        if remote_html is not None:
+            device.shell("mkdir", "-p", str(remote_html.parent))
+            device.adb("push", str(import_html), str(remote_html))
         first = device.install(apk)
         device.launch()
-        device.import_catalog(remote_html, api)
+        if remote_html is None:
+            device.find("筛选")
+            print("Fresh start with the offline packaged catalog passed.", flush=True)
+        else:
+            device.import_catalog(remote_html, api)
         device.tap("练习")
         device.find("随机抽考")
         device.shell("input", "keyevent", "KEYCODE_BACK")
@@ -214,8 +219,9 @@ def exercise(device, apk, upgrade, import_html):
         device.find("第 2 / 5 题")
         if upgrade is not None:
             updated = device.install(upgrade, update=True)
-            if updated["versionCode"] <= first["versionCode"]:
-                raise ValueError("The upgrade APK must have a greater versionCode")
+            minimum_version = first["versionCode"] + (0 if allow_same_version_upgrade else 1)
+            if updated["versionCode"] < minimum_version:
+                raise ValueError(f"The upgrade APK must have versionCode {minimum_version} or greater")
             device.launch()
             device.find("第 2 / 5 题")
             print(f"Practice resumed after versionCode {first['versionCode']} to {updated['versionCode']}", flush=True)
@@ -234,7 +240,10 @@ def exercise(device, apk, upgrade, import_html):
         raise
     finally:
         try:
-            device.shell("rm", "-f", device.dump_path, str(remote_html))
+            paths = [device.dump_path]
+            if remote_html is not None:
+                paths.append(str(remote_html))
+            device.shell("rm", "-f", *paths)
         finally:
             if airplane != "1":
                 device.set_airplane_mode(False, api)
@@ -243,16 +252,20 @@ def exercise(device, apk, upgrade, import_html):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--apk", type=Path, required=True)
-    parser.add_argument("--import-html", type=Path, required=True)
+    parser.add_argument("--import-html", type=Path, help="Use the file picker with this HTML instead of the packaged catalog")
     parser.add_argument("--upgrade-apk", type=Path)
+    parser.add_argument("--allow-same-version-upgrade", action="store_true", help="Accept a same-versionCode update")
     parser.add_argument("--serial", default="emulator-5554")
     parser.add_argument("--package", choices=APP_PACKAGES, default=APP_PACKAGE)
     args = parser.parse_args()
+    if args.allow_same_version_upgrade and args.upgrade_apk is None:
+        parser.error("--allow-same-version-upgrade requires --upgrade-apk")
     for path in (args.apk, args.import_html, args.upgrade_apk):
         if path is not None and not path.is_file():
             parser.error(f"File not found: {path}")
     try:
-        exercise(Emulator(args.serial, args.package), args.apk, args.upgrade_apk, args.import_html)
+        exercise(Emulator(args.serial, args.package), args.apk, args.upgrade_apk, args.import_html,
+                 allow_same_version_upgrade=args.allow_same_version_upgrade)
     except subprocess.CalledProcessError as exc:
         parser.exit(1, f"Android command failed: {exc.output}\n")
     except SMOKE_FAILURES as exc:
