@@ -85,11 +85,14 @@ class Emulator:
             raise ValueError("Installed versionCode differs from the packaged version")
         return metadata
 
-    def view(self, packages=()):
+    def window_tree(self):
         output = self.shell("uiautomator", "dump", self.dump_path)
         if "ERROR" in output:
-            return []
-        root = ET.fromstring(self.shell("cat", self.dump_path))
+            return ET.Element("hierarchy")
+        return ET.fromstring(self.shell("cat", self.dump_path))
+
+    def view(self, packages=()):
+        root = self.window_tree()
         return [node.attrib for node in root.iter("node") if not packages or node.get("package") in packages]
 
     def find(self, label, *, packages=None, wait=40):
@@ -106,7 +109,8 @@ class Emulator:
                 raise ValueError(f"Did not see {label!r} in {packages}. Visible labels: {list(filter(None, visible))}")
             time.sleep(1)
 
-    def tap_node(self, node, label):
+    def tap(self, label, *, packages=None):
+        node = self.find(label, packages=packages)
         bounds = re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", node.get("bounds", ""))
         if bounds is None:
             raise ValueError(f"No screen bounds for {label!r}")
@@ -115,10 +119,20 @@ class Emulator:
             raise ValueError(f"Control {label!r} is outside the viewport")
         self.shell("input", "tap", str((left + right) // 2), str((top + bottom) // 2))
 
-    def tap(self, label, *, packages=None):
-        self.tap_node(self.find(label, packages=packages), label)
+    def open_focused_document(self, name):
+        # Android 11 DocumentsUI processes file-row taps by pointer tool type.
+        # Shell input tap does not report a finger, so activate the real row by keyboard.
+        for _ in range(16):
+            for node in self.window_tree().iter("node"):
+                if node.get("package") in DOCUMENT_PICKERS and node.get("focused") == "true" and any(
+                    child.get("text") == name for child in node.iter("node")
+                ):
+                    self.shell("input", "keyevent", "KEYCODE_ENTER")
+                    return
+            self.shell("input", "keyevent", "KEYCODE_TAB")
+        raise ValueError(f"The system picker did not focus {name!r}")
 
-    def import_catalog(self, remote_html):
+    def import_catalog(self, remote_html, api):
         self.find("导入学习资料")
         self.tap("导入 HTML")
         self.find("Show roots", packages=DOCUMENT_PICKERS)
@@ -129,12 +143,10 @@ class Emulator:
         self.tap("Show roots", packages=DOCUMENT_PICKERS)
         self.tap("Downloads", packages=DOCUMENT_PICKERS)
         self.find(remote_html.name, packages=DOCUMENT_PICKERS)
-        for node in self.view(DOCUMENT_PICKERS):
-            if node.get("content-desc") == "List view":
-                self.tap_node(node, "List view")
-                self.find("Grid view", packages=DOCUMENT_PICKERS)
-                break
-        self.tap(remote_html.name, packages=DOCUMENT_PICKERS)
+        if api >= 30:
+            self.open_focused_document(remote_html.name)
+        else:
+            self.tap(remote_html.name, packages=DOCUMENT_PICKERS)
         self.find("当前范围 · 6 项")
         print("Fresh start, picker cancellation, and offline HTML import passed.", flush=True)
 
@@ -185,7 +197,7 @@ def exercise(device, apk, upgrade, import_html):
         device.adb("push", str(import_html), str(remote_html))
         first = device.install(apk)
         device.launch()
-        device.import_catalog(remote_html)
+        device.import_catalog(remote_html, api)
         device.tap("练习")
         device.find("随机抽考")
         device.shell("input", "keyevent", "KEYCODE_BACK")
