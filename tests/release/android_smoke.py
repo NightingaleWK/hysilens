@@ -85,12 +85,12 @@ class Emulator:
             raise ValueError("Installed versionCode differs from the packaged version")
         return metadata
 
-    def view(self, packages):
+    def view(self, packages=()):
         output = self.shell("uiautomator", "dump", self.dump_path)
         if "ERROR" in output:
             return []
         root = ET.fromstring(self.shell("cat", self.dump_path))
-        return [node.attrib for node in root.iter("node") if node.get("package") in packages]
+        return [node.attrib for node in root.iter("node") if not packages or node.get("package") in packages]
 
     def find(self, label, *, packages=None, wait=40):
         packages = packages or (self.package,)
@@ -106,8 +106,7 @@ class Emulator:
                 raise ValueError(f"Did not see {label!r} in {packages}. Visible labels: {list(filter(None, visible))}")
             time.sleep(1)
 
-    def tap(self, label, *, packages=None):
-        node = self.find(label, packages=packages)
+    def tap_node(self, node, label):
         bounds = re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", node.get("bounds", ""))
         if bounds is None:
             raise ValueError(f"No screen bounds for {label!r}")
@@ -115,6 +114,9 @@ class Emulator:
         if left >= right or top >= bottom:
             raise ValueError(f"Control {label!r} is outside the viewport")
         self.shell("input", "tap", str((left + right) // 2), str((top + bottom) // 2))
+
+    def tap(self, label, *, packages=None):
+        self.tap_node(self.find(label, packages=packages), label)
 
     def import_catalog(self, remote_html):
         self.find("导入学习资料")
@@ -126,15 +128,34 @@ class Emulator:
         self.tap("导入 HTML")
         self.tap("Show roots", packages=DOCUMENT_PICKERS)
         self.tap("Downloads", packages=DOCUMENT_PICKERS)
+        self.find(remote_html.name, packages=DOCUMENT_PICKERS)
+        for node in self.view(DOCUMENT_PICKERS):
+            if node.get("content-desc") == "List view":
+                self.tap_node(node, "List view")
+                self.find("Grid view", packages=DOCUMENT_PICKERS)
+                break
         self.tap(remote_html.name, packages=DOCUMENT_PICKERS)
         self.find("当前范围 · 6 项")
         print("Fresh start, picker cancellation, and offline HTML import passed.", flush=True)
 
     def report_launch_diagnostics(self):
+        try:
+            windows = self.shell("dumpsys", "window", "windows").splitlines()
+            focus = [line.strip() for line in windows if "mCurrentFocus" in line or "mFocusedApp" in line]
+            print(f"Window focus: {focus}", flush=True)
+            nodes = self.view()
+            labels = [
+                (node.get("package"), node.get("resource-id"), node.get("text") or node.get("content-desc"))
+                for node in nodes if node.get("text") or node.get("content-desc")
+            ]
+            print(f"Visible system and app labels: {labels[:40]}", flush=True)
+        except SMOKE_FAILURES as error:
+            print(f"Could not inspect the foreground window: {error}", flush=True)
         commands = (
             ("dumpsys", "webviewupdate"),
-            ("logcat", "-d", "-t", "1000", "-s", "HysilensWebView", "WebViewFactory",
-             "WebViewUpdateService", "chromium", "AndroidRuntime"),
+            ("logcat", "-d", "-t", "1200", "-s", "HysilensWebView", "WebViewFactory",
+             "WebViewUpdateService", "chromium", "ActivityTaskManager", "DocumentsUI",
+             "PickerActionHandler", "AndroidRuntime:W"),
         )
         for command in commands:
             try:
