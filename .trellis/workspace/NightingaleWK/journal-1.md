@@ -40,3 +40,25 @@
 ### Status
 
 [OK] **Completed**
+
+
+## Session 2: Hysilens 本机自用 APK 内置题库
+<!-- trellis-session: v=2 fp=8b30fcb920cb061d -->
+
+**Date**: 2026-12-03
+**Task**: Hysilens 本机自用 APK 内置题库
+**Branch**: `codex/local-study-apk`
+
+### Summary
+
+通过本机 Gradle 参数内置现有题库，生成与 v0.1.0 同签名的自用 APK。Android 11 验证首次离线启动和覆盖安装续练。普通构建通过原发布清单校验。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `cd853d32487e` | feat: add local APK with bundled study catalog |
+
+### Status
+
+[OK] **Completed**
