@@ -45,3 +45,24 @@
 包含本机 HTML 的 Playwright 验证确认 226 个标志、228 张可解码图样。合成资料覆盖取消选择、错误格式、读取失败、写入事务失败、导入替换和本地存储不可用。Python 内容检查 3 项及发布检查 9 项通过。
 
 本地使用正式签名身份通过 Gradle lint 和发布构建。签名证书 SHA-256 为 `d2c02630d53743b742d2cc5eb752598e3767f59d7b20074a7523dab17aa977ba`。检查确认 APK 包名及版本、Android 最低版本、Web 资产与版本文件，包内不含学习题库，清单不请求联网或广泛存储权限。
+
+使用 320 px 宽和 150% 字号复验实际题库的练习。页面没有横向溢出。Chromium 无障碍树在揭晓前提供题面图样说明，揭晓后提供放大操作、口述答案及出处。
+
+## 公开导入版 Android 验证
+
+Android 8.0 的 Chrome WebView 69.0.3497.100 和 Android 11 的系统 WebView 83.0.4103.120 均在飞行模式下完成首次安装、取消文件选择、实际导入、抽考、系统返回、停止进程后恢复、覆盖升级及错题复习。两个调试包在 `versionCode=1` 到 `2` 的升级后都从第二题继续。受检源码通过 PR #1 合入 `main`，合入提交的文件树与通过验收的提交一致。 [Android 8.0 和 11 验收](https://github.com/NightingaleWK/hysilens/actions/runs/47108266071) · [合入记录](https://github.com/NightingaleWK/hysilens/pull/1)
+
+最初 Android 11 冒烟测试用 shell 注入的点击在系统选取器没有打开文件。Android 11 文件列表按触摸工具类型处理点击，shell 输入不带手指标记。测试改用系统选取器的键盘焦点和回车激活，复跑通过。 [初次运行](https://github.com/NightingaleWK/hysilens/actions/runs/47106479256) · [Android shell 输入](https://android.googlesource.com/platform/frameworks/base/+/android-11.0.0_r1/cmds/input/src/com/android/commands/input/Input.java#382) · [系统选取器键盘处理](https://android.googlesource.com/platform/packages/apps/DocumentsUI/+/android-11.0.0_r1/src/com/android/documentsui/dirlist/InputHandlers.java#83)
+
+## v0.1.0 正式发布
+
+GitHub Actions 的首轮 Android 11 作业下载 Gradle 依赖时收到 Maven Central 429。同一发布运行重试失败作业，Android 8.0 和 11 检查、正式签名、签名 APK 导入及离线练习、发布流程全部成功。APK 通过 Android 11 模拟器飞行模式安装、导入、练习、重启和错题复习。草稿附件与公开附件都通过逐字节核对。 [发布工作流](https://github.com/NightingaleWK/hysilens/actions/runs/47109317562)
+
+独立匿名下载 APK、`SHA256SUMS` 和 `provenance.json`，与签名作业保存的三份文件逐字节相同。远端 `v0.1.0` 标签指向 `9d531117a46c6fd83a51f8e7716485837d6ad961fb2a50cba1918d9b92974637`。正式 APK 版本为 `0.1.0`，`versionCode=1`，包名为 `io.github.nightingalewk.hysilens`，最小 API 26。权限清单、五个 Web 资源、版本 JSON 和两份 Android Baseline Profile 通过核对。 [公开 Release](https://github.com/NightingaleWK/hysilens/releases/tag/v0.1.0)
+
+| 验证项 | 结果 |
+| --- | --- |
+| Release APK 字节数 | 1,759,499 |
+| APK SHA-256 | `647098c613299eb89137d887002d1977c4cd47f5546978059a3c467fab226abe` |
+| 证书 SHA-256 | `d2c02630d53743b742d2cc5eb752598e3767f59d7b20074a7523dab17aa977ba` |
+| Web 资产 SHA-256 | `b0ac5534649ecfb05cd179d43892b84fd6f48ecee20fd69a2e780d3925c76f10` |
