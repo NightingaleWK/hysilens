@@ -23,6 +23,7 @@ Use `--fixture` on both content commands when building test materials. The impor
 - The signing environment uses `HYSILENS_KEYSTORE`, `HYSILENS_STORE_PASSWORD`, `HYSILENS_KEY_ALIAS`, and `HYSILENS_KEY_PASSWORD`. CI passes signing material only to the approved build job.
 - The manual workflow accepts `version` and `expected_sha`. GitHub advertises a SHA-256 repository, so the full checkout ID has 64 lowercase hexadecimal characters.
 - Release identity covers the approved source, version, Android package and signer. The draft and anonymous downloads are checked against the built APK bytes, SHA-256 and provenance.
+- Release APK inventory checks compare all bundled web files and the generated version asset. Android build tools may add one `assets/dexopt/baseline.prof` and one `assets/dexopt/baseline.profm`. Unexpected paths and duplicate entries fail verification.
 
 ## 4. Validation and errors
 

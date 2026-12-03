@@ -28,6 +28,12 @@
 
 [首轮 Actions 记录](https://github.com/NightingaleWK/hysilens/actions/runs/47094468694) · [Android 8.0 和 11 复核](https://github.com/NightingaleWK/hysilens/actions/runs/47095485526)
 
+包含新恢复提示的源码在草稿 PR 的 Android 8.0 和 Android 11 检查再次通过。同期 push 作业有一次 Maven Central 429，PR 上的同版本编译完成。 [恢复提示的 PR 检查](https://github.com/NightingaleWK/hysilens/actions/runs/47096446356)
+
+## 本机发版演练
+
+使用独立的临时测试证书，对 226 项资料的正式包名 APK 执行完整签名、版本和资源核对，并生成 APK、`SHA256SUMS` 和 `provenance.json` 三件套。演练发现 Android 构建会附加两份已知的 Baseline Profile。校验接受这两条固定路径，对其他附加资源继续拒绝。用修正后的校验器核对原签名产物及独立目录的副本，全部通过。演练使用本机目录和临时测试证书，正式签名和 GitHub 草稿附件核验会在首发时执行。
+
 ## 待验收
 
 至少一台目标真机仍需确认飞行模式、系统大字、读屏与覆盖安装，随后确认正式发布素材和签名版本。A6 以正式 Release 下载包的实测记录为准。

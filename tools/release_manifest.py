@@ -17,6 +17,7 @@ PACKAGE_ID = "io.github.nightingalewk.hysilens"
 SIGNATURE = re.compile(r"[0-9a-f]{64}")
 PROVENANCE = "provenance.json"
 CHECKSUMS = "SHA256SUMS"
+BASELINE_PROFILE_ASSETS = {"assets/dexopt/baseline.prof", "assets/dexopt/baseline.profm"}
 
 
 def digest(path):
@@ -67,7 +68,10 @@ def verify_apk(apk, version, signer, tools, *, web=ROOT / "web"):
             for path in sorted(web.rglob("*")) if path.is_file()
         }
         bundled = {name for name in names if name.startswith("assets/") and not name.endswith("/")}
-        if bundled != (reviewed.keys() | {"assets/app-version.json"}):
+        generated = BASELINE_PROFILE_ASSETS & bundled
+        if bundled != (reviewed.keys() | {"assets/app-version.json"} | generated) or any(
+            names[asset] != 1 for asset in generated
+        ):
             raise ValueError("APK asset inventory differs from the reviewed source")
         for asset, path in reviewed.items():
             if names[asset] != 1 or package.read(asset) != path.read_bytes():

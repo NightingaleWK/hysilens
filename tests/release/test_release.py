@@ -65,7 +65,7 @@ class SourceGuardTests(unittest.TestCase):
 
 
 class ReleaseManifestTests(unittest.TestCase):
-    def test_apk_rejects_assets_outside_the_reviewed_inputs(self):
+    def test_apk_allows_generated_profiles_and_rejects_unreviewed_assets(self):
         version = AppVersion("0.1.0", 1)
         signer = "a" * 64
         badging = (
@@ -83,7 +83,14 @@ class ReleaseManifestTests(unittest.TestCase):
             with ZipFile(apk, "w") as bundle:
                 bundle.writestr("assets/app-version.json", '{"version":"0.1.0","versionCode":1}')
                 bundle.writestr("assets/data/signs.json", dataset)
-                bundle.writestr("assets/not-reviewed.txt", "extra")
+                bundle.writestr("assets/dexopt/baseline.prof", b"pro\x00010\x00")
+                bundle.writestr("assets/dexopt/baseline.profm", b"prm\x00002\x00")
+            with patch("release_manifest.subprocess.check_output", side_effect=[cert, badging]):
+                actual = release_manifest.verify_apk(apk, version, signer, root, web=web)
+                self.assertEqual(actual, hashlib.sha256(dataset).hexdigest())
+
+            with ZipFile(apk, "a") as bundle:
+                bundle.writestr("assets/dexopt/not-reviewed.prof", "extra")
             with (
                 patch("release_manifest.subprocess.check_output", side_effect=[cert, badging]),
                 self.assertRaisesRegex(ValueError, "APK asset inventory"),
