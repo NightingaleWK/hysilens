@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f8f6ee">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>电工安全标志</title>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="engine.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <div id="shell">
+    <header class="app-header">
+      <div class="header-inner frame">
+        <span class="app-icon" aria-hidden="true">ϟ</span>
+        <div class="identity">
+          <p>低压电工作业</p>
+          <h1>电工安全标志</h1>
+        </div>
+        <button id="about-button" class="quiet-button" type="button" data-overlay="about" aria-label="资料说明" disabled>资料</button>
+      </div>
+    </header>
+    <main id="main" class="frame">
+      <p id="fixture-banner" class="notice fixture" hidden>测试资料，仅用于验证练习功能。</p>
+      <div id="storage-notice" class="notice" hidden>
+        <p role="status" id="storage-message"></p>
+        <button class="quiet-button" type="button" data-action="retry-storage" id="retry-storage"></button>
+      </div>
+      <div id="view">
+        <p class="empty" role="status">正在打开图册…</p>
+      </div>
+    </main>
+    <footer class="tab-bar" id="tab-bar" hidden>
+      <nav class="frame tabs" aria-label="学习功能">
+        <button id="nav-catalog" type="button" data-nav="catalog" aria-current="page">
+          <span class="tab-icon book-icon" aria-hidden="true"></span><span>图册</span>
+        </button>
+        <button id="nav-practice" type="button" data-nav="practice">
+          <span class="tab-icon practice-icon" aria-hidden="true"></span><span>练习</span>
+        </button>
+        <button id="nav-mistakes" type="button" data-nav="mistakes">
+          <span class="tab-icon review-icon" aria-hidden="true"></span><span>错题</span>
+        </button>
+      </nav>
+    </footer>
+  </div>
+  <div id="overlay" class="overlay" hidden>
+    <section id="dialog" class="dialog" role="dialog" aria-modal="true" aria-labelledby="dialog-title" tabindex="-1"></section>
+  </div>
+</body>
+</html>

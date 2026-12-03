@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">电工安全标志</string>
+    <string name="load_failure">学习页面加载失败，请重试</string>
+    <string name="retry_load">重试</string>
+</resources>

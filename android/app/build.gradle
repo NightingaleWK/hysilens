@@ -1,0 +1,114 @@
+import groovy.json.JsonOutput
+import groovy.json.JsonSlurper
+
+plugins {
+    id 'com.android.application' version '8.13.2'
+}
+
+@CacheableTask
+abstract class GenerateAppVersion extends DefaultTask {
+    @Input
+    abstract Property<String> getAppVersionName()
+
+    @Input
+    abstract Property<Integer> getAppVersionCode()
+
+    @OutputDirectory
+    abstract DirectoryProperty getOutputDirectory()
+
+    @TaskAction
+    void writeVersionAsset() {
+        def asset = outputDirectory.file('app-version.json').get().asFile
+        asset.parentFile.mkdirs()
+        asset.setText(JsonOutput.toJson([
+            version: appVersionName.get(),
+            versionCode: appVersionCode.get()
+        ]) + '\n', 'UTF-8')
+    }
+}
+
+def versionFile = rootProject.layout.projectDirectory.file('../version.json')
+def appVersion = new JsonSlurper().parseText(providers.fileContents(versionFile).asText.get())
+def debugVersionOverride = providers.gradleProperty('debugVersionCode').map { it.toInteger() }
+def releaseSigning = [
+    file: providers.environmentVariable('HYSILENS_KEYSTORE'),
+    storePassword: providers.environmentVariable('HYSILENS_STORE_PASSWORD'),
+    alias: providers.environmentVariable('HYSILENS_KEY_ALIAS'),
+    keyPassword: providers.environmentVariable('HYSILENS_KEY_PASSWORD')
+].collectEntries { key, value -> [(key): value.orNull] }
+def hasReleaseSigning = releaseSigning.values().every { it != null && !it.isBlank() }
+if (!hasReleaseSigning && releaseSigning.values().any { it != null }) {
+    throw new GradleException('Supply all four HYSILENS release signing environment variables.')
+}
+
+android {
+    namespace = 'io.github.nightingalewk.hysilens'
+    compileSdk = 36
+    buildToolsVersion = '36.0.0'
+
+    defaultConfig {
+        applicationId = 'io.github.nightingalewk.hysilens'
+        minSdk = 26
+        targetSdk = 36
+        versionName = appVersion.version
+        versionCode = appVersion.versionCode as int
+    }
+
+    signingConfigs {
+        if (hasReleaseSigning) {
+            release {
+                storeFile = rootProject.file(releaseSigning.file)
+                storePassword = releaseSigning.storePassword
+                keyAlias = releaseSigning.alias
+                keyPassword = releaseSigning.keyPassword
+            }
+        }
+    }
+
+    buildTypes {
+        debug {
+            applicationIdSuffix = '.debug'
+        }
+        release {
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.release
+            }
+        }
+    }
+
+    sourceSets {
+        main.assets.srcDir rootProject.file('../web')
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+}
+
+androidComponents {
+    onVariants(selector().all()) { variant ->
+        def versionCodeForVariant = appVersion.versionCode as int
+        if (variant.buildType == 'debug' && debugVersionOverride.isPresent()) {
+            versionCodeForVariant = debugVersionOverride.get()
+            if (versionCodeForVariant <= 0) {
+                throw new GradleException('debugVersionCode must be positive.')
+            }
+            variant.outputs.each { output -> output.versionCode.set(versionCodeForVariant) }
+        }
+
+        def versionAssetDir = layout.buildDirectory.dir("generated/web-version/${variant.name}")
+        def taskProvider = tasks.register("generate${variant.name.capitalize()}AppVersion", GenerateAppVersion) {
+            appVersionName.set(appVersion.version)
+            appVersionCode.set(versionCodeForVariant)
+            outputDirectory.set(versionAssetDir)
+        }
+        variant.sources.assets.addGeneratedSourceDirectory(taskProvider) { task -> task.outputDirectory }
+    }
+}
+
+dependencies {
+    implementation 'androidx.activity:activity:1.11.0'
+    implementation 'androidx.core:core:1.13.1'
+    implementation 'androidx.webkit:webkit:1.14.0'
+}

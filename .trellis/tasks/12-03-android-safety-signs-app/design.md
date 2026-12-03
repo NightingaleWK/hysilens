@@ -9,7 +9,7 @@
 | 位置 | 职责 |
 | --- | --- |
 | `web/` | 图册、看图背诵、随机抽考、错题和本机学习状态 |
-| `web/data/`、`web/images/` | 结构化条目、内容来源和按编号索引的图样 |
+| `web/data/` | 结构化条目、内容来源及 `images/` 下按编号索引的图样，生成后成组替换 |
 | `android/` | Android 壳、Gradle Wrapper、应用标识、包内资源和系统交互 |
 | `tools/`、`tests/` | 原件提取、数据核对、版本检查和验收 |
 | `.github/workflows/`、`docs/releases/` | CI、签名发版和用户安装说明 |

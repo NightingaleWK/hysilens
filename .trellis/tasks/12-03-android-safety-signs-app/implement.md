@@ -5,7 +5,8 @@
 - [x] 初始化 `main` 并绑定 `git@github.com:NightingaleWK/hysilens.git`。
 - [x] 用 `version.json` 登记首版候选 `0.1.0`、`versionCode=1`。以 GitHub 目标的 SHA-256 对象格式推送初始提交，核对远端 `main`。
 - [x] 建立 Trellis 规划任务，保存需求、设计、实施顺序和出处。
-- [ ] 用户评审首版规划后执行 `task.py start`，将实现放在开发分支，安装候选通过后以 PR 合入 `main`。
+- [x] 用户确认开始实施。执行 `task.py start`，使用 `codex/android-safety-signs-app` 分支。
+- [ ] 安装候选通过后以 PR 合入 `main`。
 
 ## 1. 冻结图样和数据基线
 

@@ -1,0 +1,197 @@
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Approved version from version.json
+        required: true
+        type: string
+      expected_sha:
+        description: Approved main commit, using its full 64-character SHA
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hysilens-release
+  cancel-in-progress: false
+
+env:
+  RELEASE_VERSION: ${{ inputs.version }}
+  APPROVED_COMMIT: ${{ inputs.expected_sha }}
+  APPROVED_SIGNER: ${{ vars.HYSILENS_SIGNER_SHA256 }}
+
+jobs:
+  preflight:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify the release source and study data
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 tools/release_guard.py release --version "$RELEASE_VERSION" --expected-sha "$APPROVED_COMMIT"
+          git ls-files --error-unmatch web/data/signs.json
+          python3 tools/check_content.py
+
+  checks:
+    needs: preflight
+    uses: ./.github/workflows/ci.yml
+
+  signed-apk:
+    needs: checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install Android platform and build tools
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0"'
+
+      - name: Build the signed APK
+        env:
+          HYSILENS_KEYSTORE_B64: ${{ secrets.HYSILENS_KEYSTORE_B64 }}
+          HYSILENS_STORE_PASSWORD: ${{ secrets.HYSILENS_STORE_PASSWORD }}
+          HYSILENS_KEY_PASSWORD: ${{ secrets.HYSILENS_KEY_PASSWORD }}
+          HYSILENS_KEY_ALIAS: ${{ vars.HYSILENS_KEY_ALIAS }}
+        run: |
+          python3 tools/release_guard.py ci
+          python3 tools/check_content.py
+          test -n "$HYSILENS_KEYSTORE_B64"
+          test -n "$HYSILENS_STORE_PASSWORD"
+          test -n "$HYSILENS_KEY_PASSWORD"
+          test -n "$HYSILENS_KEY_ALIAS"
+          test -n "$APPROVED_SIGNER"
+          umask 077
+          keyfile="$(mktemp "$RUNNER_TEMP/hysilens-signing.XXXXXXXX")"
+          trap 'rm -f "$keyfile"' EXIT
+          printf '%s' "$HYSILENS_KEYSTORE_B64" | base64 -d > "$keyfile"
+          unset HYSILENS_KEYSTORE_B64
+          export HYSILENS_KEYSTORE="$keyfile"
+          ./android/gradlew --no-daemon -p android :app:assembleRelease
+
+      - name: Verify the APK and package the release files
+        run: |
+          python3 tools/release_manifest.py create --dist dist \
+            --apk android/app/build/outputs/apk/release/app-release.apk \
+            --build-tools "$ANDROID_HOME/build-tools/36.0.0" \
+            --version "$RELEASE_VERSION" --commit "$APPROVED_COMMIT" \
+            --signer "$APPROVED_SIGNER" --run-id "$GITHUB_RUN_ID"
+
+      - name: Enable KVM for the isolated emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules >/dev/null
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Exercise the signed APK offline
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 30
+          target: default
+          arch: x86_64
+          profile: pixel_2
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
+          script: >-
+            python3 tests/release/android_smoke.py
+            --apk "dist/hysilens-v${RELEASE_VERSION}.apk"
+
+      - name: Preserve the approved release bytes
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: hysilens-release-assets
+          path: dist/
+          if-no-files-found: error
+          retention-days: 30
+
+  publish:
+    needs: signed-apk
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: hysilens-release-assets
+          path: dist
+
+      - name: Verify the release source and signed artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 tools/release_guard.py release --version "$RELEASE_VERSION" --expected-sha "$APPROVED_COMMIT"
+          python3 tools/release_manifest.py verify --dist dist \
+            --version "$RELEASE_VERSION" --commit "$APPROVED_COMMIT" \
+            --signer "$APPROVED_SIGNER" --run-id "$GITHUB_RUN_ID"
+
+      - name: Create the release tag and attach the verified files as a draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="v$RELEASE_VERSION"
+          ref="refs/tags/$tag"
+          git tag "$tag" "$APPROVED_COMMIT"
+          git push --porcelain --force-with-lease="$ref:" origin "$ref:$ref" | tee "$RUNNER_TEMP/tag-push"
+          grep -q $'^\*\t' "$RUNNER_TEMP/tag-push"
+          test "$(git ls-remote --refs origin "$ref" | cut -f1)" = "$APPROVED_COMMIT"
+          gh release create "$tag" --draft --verify-tag --title "Hysilens $tag" \
+            --notes-file "docs/releases/$tag.md" \
+            "dist/hysilens-$tag.apk" dist/SHA256SUMS dist/provenance.json
+
+      - name: Download the draft to check every byte, then publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="v$RELEASE_VERSION"
+          downloaded="$RUNNER_TEMP/hysilens-draft"
+          mkdir "$downloaded"
+          test "$(gh release view "$tag" --json isDraft --jq '.isDraft')" = true
+          gh release download "$tag" --dir "$downloaded"
+          python3 tools/release_manifest.py verify --dist "$downloaded" \
+            --version "$RELEASE_VERSION" --commit "$APPROVED_COMMIT" \
+            --signer "$APPROVED_SIGNER" --run-id "$GITHUB_RUN_ID"
+          diff -r dist "$downloaded"
+          test "$(git ls-remote --refs origin "refs/tags/$tag" | cut -f1)" = "$APPROVED_COMMIT"
+          gh release edit "$tag" --draft=false
+
+      - name: Verify public downloads without authentication
+        run: |
+          tag="v$RELEASE_VERSION"
+          downloaded="$RUNNER_TEMP/hysilens-public"
+          mkdir "$downloaded"
+          for name in "hysilens-$tag.apk" SHA256SUMS provenance.json; do
+            curl --disable --fail --silent --show-error --location --retry 4 --retry-all-errors \
+              --max-time 120 --output "$downloaded/$name" \
+              "https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/$name"
+          done
+          python3 tools/release_manifest.py verify --dist "$downloaded" \
+            --version "$RELEASE_VERSION" --commit "$APPROVED_COMMIT" \
+            --signer "$APPROVED_SIGNER" --run-id "$GITHUB_RUN_ID"
+          diff -r dist "$downloaded"
+          printf 'Verified [Hysilens %s](https://github.com/%s/releases/tag/%s).\n' \
+            "$tag" "$GITHUB_REPOSITORY" "$tag" >> "$GITHUB_STEP_SUMMARY"
