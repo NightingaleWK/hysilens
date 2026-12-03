@@ -1,0 +1,22 @@
+# Local inputs and machine settings
+/.codex-attachments/
+/.reference/
+local.properties
+.env
+.env.*
+
+# Build outputs and caches
+/.gradle/
+/dist/
+build/
+node_modules/
+*.apk
+*.aab
+__pycache__/
+*.pyc
+
+# Android signing material
+*.keystore
+*.jks
+*.p12
+*.pfx
