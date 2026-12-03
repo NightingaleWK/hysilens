@@ -62,3 +62,34 @@
 ### Status
 
 [OK] **Completed**
+
+
+## Session 3: 电工安全标志学习体验改版
+<!-- trellis-session: v=2 fp=cc4972c3bd43df3b -->
+
+**Date**: 2026-12-04
+**Task**: 电工安全标志学习体验改版
+**Branch**: `codex/study-experience`
+
+### Summary
+
+完成外观切换、作者入口、固定底栏、图样对照，以及按题库练习、题本、错题、星标和统计。
+
+### Main Changes
+
+- 错题和星标可复习、清除已答对并撤销。已有学习进度随覆盖安装恢复。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `f2a4634fcd11` | feat: redesign sign study and review |
+
+### Testing
+
+- [OK] 18 项单元测试、16 项浏览器用例、12 项 Python 检查、Android lint 及 Android 8、11、16 模拟器验收均通过。
+- [OK] 本机内置资料调试包的资产、签名与 SHA-256 已核对。详见本次任务归档中的 verification.md。
+
+### Status
+
+[OK] **Completed**
