@@ -9,7 +9,8 @@ const { chromium } = require('playwright');
 const { fixture, fixtureHTML } = require('./fixture.cjs');
 
 const web = path.resolve(__dirname, '../../web');
-const key = 'hysilens.study.v1';
+const key = 'hysilens.study.v2';
+const legacyKey = 'hysilens.study.v1';
 const staticFiles = {
   '/': ['index.html', 'text/html; charset=utf-8'],
   '/style.css': ['style.css', 'text/css; charset=utf-8'],
@@ -73,7 +74,7 @@ async function openPage(t, options = {}) {
   });
   await page.goto(origin);
   if (options.bundledHTML !== undefined) {
-    await page.getByText('当前范围 · 6 项', { exact: true }).waitFor();
+    await page.getByText(options.startText || '当前范围 · 6 项', { exact: true }).waitFor();
   } else {
     await page.getByRole('heading', { name: '导入学习资料' }).waitFor();
     if (options.import !== false) {
@@ -92,6 +93,83 @@ async function selectFixture(page, data = fixture()) {
   });
 }
 
+test('settings on the import screen follow the system, remember an override and link to the author', async (t) => {
+  const page = await openPage(t, { import: false });
+  const theme = () => page.locator('html').getAttribute('data-theme');
+  const settings = page.getByRole('button', { name: '设置', exact: true });
+  const dialog = page.getByRole('dialog');
+  const authorUrl = 'https://nightingalewk.cn/';
+
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
+  await settings.click();
+  assert.ok(await dialog.getByRole('radio', { name: '跟随系统', exact: true }).isChecked());
+  await dialog.getByText('白天', { exact: true }).click();
+  assert.equal(await theme(), 'light');
+  await page.reload();
+  assert.equal(await theme(), 'light');
+
+  await settings.click();
+  assert.equal(await page.evaluate(() => window.hysilensBack()), true);
+  await dialog.waitFor({ state: 'hidden' });
+  await page.waitForFunction(() => document.activeElement.id === 'settings-button');
+  await settings.click();
+  await dialog.getByText('跟随系统', { exact: true }).click();
+  assert.equal(await theme(), 'dark');
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.waitForFunction(() => document.documentElement.dataset.theme === 'light');
+  await dialog.getByText('夜间', { exact: true }).click();
+  assert.equal(await theme(), 'dark');
+
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({ state: 'hidden' });
+  await settings.click();
+  await page.keyboard.press('Shift+Tab');
+  const author = dialog.getByRole('link', { name: '作者 NightingaleWK' });
+  assert.equal(await author.getAttribute('href'), authorUrl);
+  assert.ok(await author.evaluate((link) => document.activeElement === link));
+  await page.route(authorUrl, (route) => route.fulfill({ body: '作者网站' }));
+  await Promise.all([page.waitForURL(authorUrl), page.keyboard.press('Enter')]);
+});
+
+test('touching both scroll edges keeps the three bottom tabs in place', async (t) => {
+  const page = await openPage(t);
+  await page.setViewportSize({ width: 320, height: 480 });
+  await page.evaluate(() => { document.documentElement.style.fontSize = '150%'; });
+  const footer = page.locator('#tab-bar');
+  const main = page.locator('#main');
+  const frame = await footer.boundingBox();
+  assert.equal(frame.y + frame.height, 480);
+  assert.equal(await footer.getByRole('button').count(), 3);
+  const maximum = await main.evaluate((element) => element.scrollHeight - element.clientHeight);
+  assert.ok(maximum > 0);
+
+  const client = await page.context().newCDPSession(page);
+  async function drag(from, to) {
+    await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 170, y: from }] });
+    for (const fraction of [.3, .65, 1]) {
+      const y = Math.round(from + fraction * (to - from));
+      await client.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 170, y }] });
+      assert.deepEqual(await footer.boundingBox(), frame);
+    }
+    await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  }
+  await drag(160, 255);
+  assert.equal(await main.evaluate((element) => element.scrollTop), 0);
+  await main.evaluate((element) => { element.scrollTop = element.scrollHeight; });
+  await drag(255, 160);
+  assert.ok(Math.abs(await main.evaluate((element) => element.scrollTop) - maximum) <= 1);
+  assert.equal(await page.evaluate(() => window.scrollY), 0);
+
+  await page.setViewportSize({ width: 460, height: 260 });
+  const search = page.getByRole('searchbox', { name: '搜索标志' });
+  await search.click();
+  await search.fill('测试');
+  const shortFrame = await footer.boundingBox();
+  assert.equal(shortFrame.y + shortFrame.height, 260);
+  assert.ok((await search.boundingBox()).y < shortFrame.y);
+});
+
 test('a packaged bank opens the catalog and saved imports take priority on reload', async (t) => {
   const bundled = fixture();
   bundled.items[0].name = '内置测试标志';
@@ -102,16 +180,16 @@ test('a packaged bank opens the catalog and saved imports take priority on reloa
   assert.equal(await page.evaluate(() => window.HysilensCatalog.load()), null);
 
   await page.locator('#card-G1-01').click();
-  await page.getByRole('button', { name: '加入错题', exact: true }).click();
+  await page.getByRole('button', { name: '加星标', exact: true }).click();
   await page.reload();
-  await page.locator('#card-G1-01').getByText('待复习', { exact: true }).waitFor();
-  await page.getByRole('button', { name: '资料说明' }).click();
+  await page.locator('#star-card-G1-01[aria-pressed="true"]').waitFor();
+  await page.getByRole('button', { name: '设置', exact: true }).click();
   await page.getByRole('dialog').getByText('内置学习资料.html', { exact: true }).waitFor();
   await selectFixture(page);
   await page.locator('#card-G1-01').getByText('测试警告甲', { exact: true }).waitFor();
   await page.reload();
   await page.locator('#card-G1-01').getByText('测试警告甲', { exact: true }).waitFor();
-  await page.locator('#card-G1-01').getByText('待复习', { exact: true }).waitFor();
+  await page.locator('#star-card-G1-01[aria-pressed="true"]').waitFor();
 });
 
 test('a failed saved-bank lookup offers retry and preserves progress for the imported bank', async (t) => {
@@ -124,12 +202,12 @@ test('a failed saved-bank lookup offers retry and preserves progress for the imp
   } });
   const imported = fixture();
   imported.items[0].id = 'G1-71';
-  await page.getByRole('button', { name: '资料说明' }).click();
+  await page.getByRole('button', { name: '设置', exact: true }).click();
   await selectFixture(page, imported);
   await page.locator('#card-G1-71').click();
-  await page.getByRole('button', { name: '加入错题', exact: true }).click();
+  await page.getByRole('button', { name: '加星标', exact: true }).click();
   const snapshot = await page.evaluate((value) => localStorage.getItem(value), key);
-  assert.equal(JSON.parse(snapshot).marks['G1-71'], 'wrong');
+  assert.equal(JSON.parse(snapshot).stars['G1-71'], true);
 
   await page.evaluate(() => { sessionStorage.setItem('testFailCatalogLookup', '1'); });
   await page.reload();
@@ -139,7 +217,7 @@ test('a failed saved-bank lookup offers retry and preserves progress for the imp
 
   await page.evaluate(() => { sessionStorage.removeItem('testFailCatalogLookup'); });
   await page.getByRole('button', { name: '重试读取本机资料' }).click();
-  await page.locator('#card-G1-71').getByText('待复习', { exact: true }).waitFor();
+  await page.locator('#star-card-G1-71[aria-pressed="true"]').waitFor();
 });
 
 test('an invalid packaged bank falls back to HTML import', async (t) => {
@@ -154,25 +232,35 @@ test('an invalid packaged bank falls back to HTML import', async (t) => {
 });
 
 test('catalog details support zoom, source links, Android back, combined filters and readable narrow layout', async (t) => {
-  const page = await openPage(t);
+  const data = fixture();
+  data.items.find((item) => item.id === 'F-01').links = ['G1-07'];
+  const page = await openPage(t, { bundledHTML: fixtureHTML(data) });
   assert.equal(await page.locator('.sign-card').count(), 6);
   await page.waitForFunction(() => document.querySelector('.sign-card img').naturalWidth > 0);
-  await page.getByRole('button', { name: '资料说明' }).click();
+  await page.getByRole('button', { name: '设置', exact: true }).click();
   await page.getByText('应用 v0.1.0', { exact: true }).waitFor();
-  await page.getByText('测试学习资料.html', { exact: true }).waitFor();
+  await page.getByText('内置学习资料.html', { exact: true }).waitFor();
   await page.getByRole('button', { name: '关闭', exact: true }).click();
 
   await page.locator('#card-G1-07').click();
   await page.getByRole('heading', { name: '测试警告乙' }).waitFor();
-  await page.getByRole('button', { name: '放大测试警告乙图样 1' }).click();
-  await page.getByRole('dialog').getByRole('heading', { name: '测试警告乙' }).waitFor();
+  const comparison = page.getByRole('region', { name: '新旧图样对照' });
+  assert.deepEqual(await comparison.locator('.comparison-edition').allTextContents(), ['2025 年版', '2013 年版']);
+  await comparison.locator('.is-current').getByText('测试警告乙', { exact: true }).waitFor();
+  assert.equal(await comparison.getByText('测试检修甲').count(), 0);
+  await page.getByRole('heading', { name: '相关检修示意' }).waitFor();
+  assert.match(await page.locator('#related-F-01').textContent(), /学习示意/);
+  await comparison.getByRole('button', { name: '放大2013 年版 测试对照甲图样 1' }).click();
+  await page.getByRole('dialog').getByRole('heading', { name: '测试对照甲' }).waitFor();
+  await page.getByRole('dialog').getByText('测试电气标准 2013 · E4-02', { exact: true }).waitFor();
+  await page.getByRole('dialog').getByRole('button', { name: '加星标', exact: true }).click();
   assert.equal(await page.evaluate(() => window.hysilensBack()), true);
   await page.getByRole('dialog').waitFor({ state: 'hidden' });
-  await page.locator('#related-E4-02').click();
+  await comparison.locator('#star-detail-version-E4-02[aria-pressed="true"]').waitFor();
+  await page.waitForFunction(() => document.activeElement.id === 'zoom-E4-02-0');
+  await comparison.locator('#version-E4-02').click();
   await page.getByRole('heading', { name: '测试对照甲', exact: true }).waitFor();
-  assert.equal(await page.evaluate(() => window.hysilensBack()), true);
-  await page.getByRole('heading', { name: '测试警告乙', exact: true }).waitFor();
-  await page.waitForFunction(() => document.activeElement.id === 'related-E4-02');
+  await comparison.locator('.is-current').getByText('测试对照甲', { exact: true }).waitFor();
   assert.equal(await page.evaluate(() => window.hysilensBack()), true);
   await page.getByRole('heading', { name: '图册', exact: true }).waitFor();
   await page.waitForFunction(() => document.activeElement.id === 'card-G1-07');
@@ -194,12 +282,29 @@ test('catalog details support zoom, source links, Android back, combined filters
   await page.getByRole('button', { name: '清除筛选' }).click();
   await page.getByText('当前范围 · 9 项', { exact: true }).waitFor();
   await page.getByRole('button', { name: '新旧对照' }).click();
-  assert.equal(await page.locator('.sign-card').getAttribute('id'), 'card-E4-02');
+  const group = page.locator('.comparison-group');
+  const search = page.getByRole('searchbox', { name: '搜索标志' });
+  await page.getByText('当前范围 · 1 组', { exact: true }).waitFor();
+  assert.equal(await group.count(), 1);
+  for (const query of ['测试对照甲', 'G1-07']) {
+    await search.fill(query);
+    assert.equal(await group.count(), 1);
+    assert.equal(await group.locator('[data-open-item]').count(), 2);
+  }
+  await search.fill('测试检修甲');
+  await page.getByText('当前范围 · 0 组', { exact: true }).waitFor();
+  await search.fill('');
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.evaluate(() => { document.documentElement.style.fontSize = '150%'; });
+  await group.locator('#card-E4-02').click();
+  await comparison.locator('.is-current').getByText('测试对照甲', { exact: true }).waitFor();
+  await page.getByRole('button', { name: '取消星标', exact: true }).waitFor();
+  assert.ok(await page.locator('#main').evaluate((main) => main.scrollWidth <= main.clientWidth));
+  await page.getByRole('button', { name: '返回' }).click();
+  await page.getByText('当前范围 · 1 组', { exact: true }).waitFor();
   await page.getByRole('button', { name: '新版专题' }).click();
   await page.getByText('当前范围 · 3 项', { exact: true }).waitFor();
 
-  await page.setViewportSize({ width: 320, height: 640 });
-  await page.evaluate(() => { document.documentElement.style.fontSize = '150%'; });
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth));
   await page.getByRole('button', { name: '筛选' }).click();
   assert.ok(await page.getByRole('dialog').isVisible());
@@ -207,15 +312,19 @@ test('catalog details support zoom, source links, Android back, combined filters
   await page.getByRole('dialog').waitFor({ state: 'hidden' });
 });
 
-test('five-question run keeps the exact queue across reload and supports marking, results and review', async (t) => {
+test('a quiz preserves its queue across reload and stars and mistakes can both keep and clear correct items', async (t) => {
   const page = await openPage(t);
   await page.getByRole('button', { name: '练习', exact: true }).click();
   await page.getByRole('button', { name: '随机抽考', exact: true }).click();
+  await page.getByRole('button', { name: '开始抽考', exact: true }).click();
   await page.getByText('第 1 / 5 题', { exact: true }).waitFor();
   assert.equal(await page.locator('#revealed-answer').count(), 0);
+  assert.equal(await page.locator('.comparison-detail').count(), 0);
   assert.equal(await page.locator('#grade-wrong').count(), 0);
   assert.match(await page.locator('.question-card img').first().getAttribute('alt'), /^题面图样/);
   const first = await page.locator('.question-card img').first().getAttribute('src');
+  await page.getByRole('button', { name: '加星标', exact: true }).click();
+  await page.getByRole('button', { name: '取消星标', exact: true }).waitFor();
   await page.getByRole('button', { name: '显示答案', exact: true }).click();
   await page.getByRole('heading', { name: '口述答案', exact: true }).waitFor();
   await page.getByRole('button', { name: '答错', exact: true }).click();
@@ -226,6 +335,11 @@ test('five-question run keeps the exact queue across reload and supports marking
   await page.getByText('第 2 / 5 题', { exact: true }).waitFor();
   assert.equal(await page.locator('.question-card img').first().getAttribute('src'), second);
   assert.equal(await page.locator('#revealed-answer').count(), 0);
+  await page.getByRole('button', { name: '上一题', exact: true }).click();
+  await page.getByText('本题答错', { exact: true }).waitFor();
+  await page.getByText('答对 0 次 · 答错 1 次', { exact: true }).waitFor();
+  assert.equal(await page.getByRole('button', { name: '答对', exact: true }).count(), 0);
+  await page.getByRole('button', { name: '下一题', exact: true }).click();
 
   for (let question = 2; question <= 5; question += 1) {
     await page.getByText(`第 ${question} / 5 题`, { exact: true }).waitFor();
@@ -234,21 +348,193 @@ test('five-question run keeps the exact queue across reload and supports marking
   }
   await page.getByRole('heading', { name: '本轮结果' }).waitFor();
   assert.equal((await page.locator('.score').textContent()).trim(), '4 / 5');
+  await page.locator('.result-item').first().click();
+  await page.getByText('第 1 / 5 题', { exact: true }).waitFor();
+  await page.getByText('本题答错', { exact: true }).waitFor();
+  await page.getByRole('button', { name: '返回结果', exact: true }).click();
+  await page.getByRole('heading', { name: '本轮结果' }).waitFor();
   await page.getByRole('button', { name: '复习错题', exact: true }).click();
+  await page.getByRole('button', { name: '顺序复习', exact: true }).click();
   await page.getByText('第 1 / 1 题', { exact: true }).waitFor();
   assert.equal(await page.locator('.question-card img').first().getAttribute('src'), first);
   await page.getByRole('button', { name: '显示答案', exact: true }).click();
   await page.getByRole('button', { name: '答对', exact: true }).click();
+  await page.getByRole('button', { name: '复习', exact: true }).click();
+  await page.getByText('已答对', { exact: true }).waitFor();
+  await page.getByRole('button', { name: '星标', exact: true }).click();
+  await page.getByText('已答对', { exact: true }).waitFor();
+  await page.getByRole('button', { name: '开始复习', exact: true }).click();
+  await page.getByRole('button', { name: '随机复习', exact: true }).click();
+  await page.getByText('第 1 / 1 题', { exact: true }).waitFor();
+  await page.getByRole('button', { name: '显示答案', exact: true }).click();
+  await page.getByRole('button', { name: '答对', exact: true }).click();
+  await page.getByRole('button', { name: '复习', exact: true }).click();
   await page.getByRole('button', { name: '错题', exact: true }).click();
-  await page.getByText('暂无错题。').waitFor();
+  await page.getByRole('button', { name: '清除已答对', exact: true }).click();
+  await page.getByText('暂无错题。答错的题会自动出现在这里。', { exact: false }).waitFor();
+  await page.getByRole('button', { name: '撤销', exact: true }).click();
+  await page.getByText('已答对', { exact: true }).waitFor();
+  await page.getByRole('button', { name: '星标', exact: true }).click();
+  await page.getByRole('button', { name: '清除已答对', exact: true }).click();
+  await page.getByText('暂无星标。', { exact: false }).waitFor();
+  await page.getByRole('button', { name: '错题', exact: true }).click();
+  await page.locator('.sign-card').click();
+  await page.getByText('答对 2 次 · 答错 1 次', { exact: true }).waitFor();
+});
+
+test('practice scope stays independent and supports multi-select, random recitation and a custom quiz count', async (t) => {
+  const page = await openPage(t);
+  await page.getByRole('button', { name: '新版专题', exact: true }).click();
+  await page.getByRole('searchbox', { name: '搜索标志' }).fill('测试警告乙');
+  await page.getByText('当前范围 · 1 项', { exact: true }).waitFor();
+  await page.getByRole('button', { name: '练习', exact: true }).click();
+  await page.getByText('可练 6 题', { exact: true }).waitFor();
+
+  await page.getByRole('button', { name: '选择题库', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('checkbox', { name: '核心', exact: true }).uncheck();
+  assert.equal(await dialog.getByRole('button', { name: '确定' }).isEnabled(), false);
+  await dialog.getByRole('checkbox', { name: '全部', exact: true }).check();
+  await dialog.getByText('可练 9 题', { exact: true }).waitFor();
+  for (const name of ['核心', '新版专题', '新旧对照']) await dialog.getByRole('checkbox', { name, exact: true }).check();
+  assert.equal(await dialog.getByRole('checkbox', { name: '全部', exact: true }).isChecked(), false);
+  await dialog.getByText('可练 8 题', { exact: true }).waitFor();
+  await dialog.getByRole('button', { name: '确定' }).click();
+  await page.getByText('核心、新版专题、新旧对照', { exact: true }).waitFor();
+  await page.getByRole('button', { name: '看图背诵', exact: true }).click();
+  await dialog.getByRole('button', { name: '随机背诵', exact: true }).click();
+  await page.getByText('第 1 / 8 题', { exact: true }).waitFor();
+  const started = await page.evaluate((value) => JSON.parse(localStorage.getItem(value)), key);
+  assert.equal(started.run.order, 'random');
+  assert.equal(new Set(started.run.queue).size, 8);
+
+  await page.getByRole('button', { name: '练习', exact: true }).click();
+  await page.getByRole('button', { name: '随机抽考', exact: true }).click();
+  const count = dialog.getByRole('spinbutton', { name: '抽考题数' });
+  await count.fill('9');
+  assert.equal(await dialog.getByRole('button', { name: '开始抽考' }).isEnabled(), false);
+  await count.fill('7');
+  await dialog.getByRole('button', { name: '开始抽考' }).click();
+  await dialog.getByRole('heading', { name: '开始新一轮？' }).waitFor();
+  await dialog.getByRole('button', { name: '开始新一轮' }).click();
+  await page.getByText('第 1 / 7 题', { exact: true }).waitFor();
+});
+
+test('a finished question reached through Back returns to its result', async (t) => {
+  const page = await openPage(t);
+  await page.getByRole('button', { name: '练习', exact: true }).click();
+  await page.getByRole('button', { name: '随机抽考', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('spinbutton', { name: '抽考题数' }).fill('1');
+  await dialog.getByRole('button', { name: '开始抽考', exact: true }).click();
+  await page.getByRole('button', { name: '图册', exact: true }).click();
+  await page.getByRole('button', { name: '练习', exact: true }).click();
+  await page.getByRole('button', { name: '继续练习', exact: true }).click();
+  await page.getByRole('button', { name: '显示答案', exact: true }).click();
+  await page.getByRole('button', { name: '答对', exact: true }).click();
+  await page.getByRole('heading', { name: '本轮结果', exact: true }).waitFor();
+
+  for (const heading of ['练习', '图册', '随机抽考']) {
+    assert.equal(await page.evaluate(() => window.hysilensBack()), true);
+    await page.getByRole('heading', { name: heading, exact: true }).waitFor();
+  }
+  await page.getByRole('button', { name: '返回结果', exact: true }).click();
+  await page.getByRole('heading', { name: '本轮结果', exact: true }).waitFor();
+});
+
+test('the question book remembers a deep selection and a scrolled position at narrow width', async (t) => {
+  const data = fixture();
+  const base = data.items[0];
+  for (let index = 0; index < 100; index += 1) {
+    data.items.push({ ...base, id: `G1-${index + 100}`, priority: '重点', name: `练习样例 ${index + 1}` });
+  }
+  const page = await openPage(t, { bundledHTML: fixtureHTML(data) });
+  await page.setViewportSize({ width: 320, height: 540 });
+  await page.evaluate(() => { document.documentElement.style.fontSize = '150%'; });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.getByRole('button', { name: '练习', exact: true }).click();
+  await page.getByRole('button', { name: '选择题库', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('checkbox', { name: '全部', exact: true }).check();
+  await dialog.getByRole('button', { name: '确定' }).click();
+  await page.getByRole('button', { name: '看图背诵', exact: true }).click();
+  await dialog.getByRole('button', { name: '顺序背诵', exact: true }).click();
+  await page.getByText('第 1 / 109 题', { exact: true }).waitFor();
+  assert.equal(await page.getByRole('button', { name: '上一题', exact: true }).isEnabled(), false);
+  await page.getByRole('button', { name: '题本', exact: true }).click();
+  const grid = dialog.locator('#book-grid');
+  assert.equal(await grid.getByRole('button').count(), 109);
+  assert.equal(await grid.getByText(/练习样例|测试警告/).count(), 0);
+  const target = dialog.getByRole('button', { name: '第 78 题，未答', exact: true });
+  await target.scrollIntoViewIfNeeded();
+  // Two taps can reach the dialog before the first tap's history Back completes.
+  await target.evaluate((button) => {
+    button.click();
+    button.click();
+  });
+  await page.getByText('第 78 / 109 题', { exact: true }).waitFor();
+  await page.getByRole('button', { name: '显示答案', exact: true }).click();
+  await page.getByRole('button', { name: '答对', exact: true }).click();
+  await page.getByText('第 79 / 109 题', { exact: true }).waitFor();
+  await page.getByRole('button', { name: '题本', exact: true }).click();
+  await dialog.getByText('已答 1 / 109 题', { exact: true }).waitFor();
+  const retained = dialog.getByRole('button', { name: '第 78 题，答对', exact: true });
+  assert.ok(await grid.evaluate((node) => node.scrollTop > node.clientHeight));
+  const gridBox = await grid.boundingBox();
+  const selectedBox = await retained.boundingBox();
+  assert.ok(selectedBox.y + selectedBox.height > gridBox.y && selectedBox.y < gridBox.y + gridBox.height,
+    JSON.stringify({ selectedBox, gridBox }));
+  assert.ok(await grid.evaluate((node) => node.scrollWidth <= node.clientWidth));
+
+  const anchor = await grid.evaluate((node) => {
+    node.scrollTop = node.children[33].offsetTop;
+    return Number(Array.from(node.children).find((item) => item.offsetTop + item.offsetHeight > node.scrollTop).dataset.cursor);
+  });
+  assert.equal(await page.evaluate(() => window.hysilensBack()), true);
+  await dialog.waitFor({ state: 'hidden' });
+  await page.reload();
+  await page.getByText('第 79 / 109 题', { exact: true }).waitFor();
+  await page.getByRole('button', { name: '题本', exact: true }).click();
+  const anchored = await dialog.locator('#book-question-' + anchor).boundingBox();
+  assert.ok(Math.abs(anchored.y - (await grid.boundingBox()).y) <= 1);
+  await dialog.getByRole('button', { name: '关闭', exact: true }).click();
+  await page.getByRole('button', { name: '上一题', exact: true }).click();
+  await page.getByText('本题答对', { exact: true }).waitFor();
+  assert.ok(await page.locator('#main').evaluate((node) => node.scrollWidth <= node.clientWidth));
+});
+
+test('an existing v1 round migrates once and resumes the same revealed question', async (t) => {
+  const page = await openPage(t, { bundledHTML: fixtureHTML(), startText: '第 2 / 5 题', setup: () => {
+    const selection = ['G1-01', 'G1-07', 'G2-08', 'G3-01', 'G4-01', 'F-01'];
+    if (!localStorage.getItem('hysilens.study.v1')) {
+      localStorage.setItem('hysilens.study.v1', JSON.stringify({
+        schemaVersion: 1, filters: { level: '核心', topic: 'all' },
+        marks: { 'G1-01': 'wrong', 'G4-01': 'known' },
+        run: { kind: 'quiz', selection, queue: selection.slice(0, 5), results: [{ id: 'G1-01', ok: false }], revealed: true }
+      }));
+    }
+  } });
+  const legacy = await page.evaluate((value) => localStorage.getItem(value), legacyKey);
+  await page.getByRole('heading', { name: '测试警告乙', exact: true }).waitFor();
+  await page.getByRole('button', { name: '答对', exact: true }).click();
+  await page.reload();
+  await page.getByText('第 3 / 5 题', { exact: true }).waitFor();
+  const migrated = await page.evaluate((value) => JSON.parse(localStorage.getItem(value)), key);
+  assert.equal(migrated.schemaVersion, 2);
+  assert.equal(migrated.marks['G4-01'], 'known');
+  assert.equal(migrated.mistakes['G1-01'], true);
+  assert.deepEqual(migrated.attempts['G1-01'], { correct: 0, wrong: 1, last: 'wrong' });
+  assert.deepEqual(migrated.attempts['G1-07'], { correct: 1, wrong: 0, last: 'correct' });
+  assert.equal(await page.evaluate((value) => localStorage.getItem(value), legacyKey), legacy);
 });
 
 test('progress read errors retain the persisted data and a write can be retried', async (t) => {
   const invalid = await openPage(t, { setup: () => { localStorage.setItem('hysilens.study.v1', '{invalid'); } });
   await invalid.getByText('本机记录无法读取，本次进度暂存在页面中。').waitFor();
   await invalid.locator('#card-G1-01').click();
-  await invalid.getByRole('button', { name: '加入错题', exact: true }).click();
-  assert.equal(await invalid.evaluate((value) => localStorage.getItem(value), key), '{invalid');
+  await invalid.getByRole('button', { name: '加星标', exact: true }).click();
+  assert.equal(await invalid.evaluate((value) => localStorage.getItem(value), legacyKey), '{invalid');
+  assert.equal(await invalid.evaluate((value) => localStorage.getItem(value), key), null);
 
   const page = await openPage(t, { setup: () => {
     const original = Storage.prototype.setItem;
@@ -259,14 +545,15 @@ test('progress read errors retain the persisted data and a write can be retried'
   } });
   await page.evaluate(() => { window.testWriteFails = true; });
   await page.locator('#card-G1-01').click();
-  await page.getByRole('button', { name: '加入错题', exact: true }).click();
+  await page.getByRole('button', { name: '加星标', exact: true }).click();
   await page.getByText('本次进度尚未保存到手机。').waitFor();
   await page.evaluate(() => { window.testWriteFails = false; });
   await page.getByRole('button', { name: '重试保存' }).click();
   await page.getByText('本次进度尚未保存到手机。').waitFor({ state: 'hidden' });
   await page.reload();
-  await page.getByRole('button', { name: '错题', exact: true }).click();
-  await page.getByText('1 项待复习').waitFor();
+  await page.getByRole('button', { name: '复习', exact: true }).click();
+  await page.getByRole('button', { name: '星标', exact: true }).click();
+  await page.locator('#star-card-G1-01[aria-pressed="true"]').waitFor();
 });
 
 test('first-run chooser, bad file and cancellation leave the import usable', async (t) => {
@@ -316,8 +603,8 @@ test('secondary import preserves progress and a failed or aborted import preserv
   } });
 
   await page.locator('#card-G1-01').click();
-  await page.getByRole('button', { name: '加入错题', exact: true }).click();
-  await page.getByRole('button', { name: '资料说明' }).click();
+  await page.getByRole('button', { name: '加星标', exact: true }).click();
+  await page.getByRole('button', { name: '设置', exact: true }).click();
   const replacement = fixture();
   replacement.fileName = '另一份学习资料.html';
   replacement.items[0].name = '替换后的测试标志';
@@ -341,15 +628,15 @@ test('secondary import preserves progress and a failed or aborted import preserv
   await page.getByRole('dialog').getByText('导入失败。无法保存资料到手机。请确认本机存储可用后重试。', { exact: true }).waitFor();
   await page.reload();
   await page.locator('#card-G1-01').getByText('测试警告甲', { exact: true }).waitFor();
-  await page.locator('#card-G1-01').getByText('待复习', { exact: true }).waitFor();
-  await page.getByRole('button', { name: '资料说明' }).click();
+  await page.locator('#star-card-G1-01[aria-pressed="true"]').waitFor();
+  await page.getByRole('button', { name: '设置', exact: true }).click();
   await selectFixture(page, replacement);
   await page.locator('#card-G1-01').getByText('替换后的测试标志', { exact: true }).waitFor();
-  await page.locator('#card-G1-01').getByText('待复习', { exact: true }).waitFor();
+  await page.locator('#star-card-G1-01[aria-pressed="true"]').waitFor();
   await page.reload();
   await page.locator('#card-G1-01').getByText('替换后的测试标志', { exact: true }).waitFor();
-  await page.locator('#card-G1-01').getByText('待复习', { exact: true }).waitFor();
-  await page.getByRole('button', { name: '资料说明' }).click();
+  await page.locator('#star-card-G1-01[aria-pressed="true"]').waitFor();
+  await page.getByRole('button', { name: '设置', exact: true }).click();
   await page.getByRole('dialog').getByText(replacement.fileName, { exact: true }).waitFor();
 });
 
@@ -385,4 +672,27 @@ test('the local study file opens 226 signs and survives a reload', { skip: !proc
   assert.equal(imageCount, 228);
   await page.reload();
   await page.getByText('当前范围 · 60 项', { exact: true }).waitFor();
+
+  await page.getByRole('button', { name: '新旧对照' }).click();
+  await page.getByText('当前范围 · 47 组', { exact: true }).waitFor();
+  assert.equal(await page.locator('.comparison-group [data-open-item]').count(), 94);
+  await page.getByRole('searchbox', { name: '搜索标志' }).fill('当心微波');
+  await page.getByText('当前范围 · 1 组', { exact: true }).waitFor();
+  const group = page.locator('.comparison-group');
+  await group.getByText('当心非电离辐射', { exact: true }).waitFor();
+  await group.getByText('当心微波', { exact: true }).waitFor();
+  await group.locator('#card-E4-07').click();
+  await page.getByRole('heading', { name: '当心微波', exact: true }).waitFor();
+  const paired = page.getByRole('region', { name: '新旧图样对照' });
+  await paired.getByText('GB/T 29481—2013 · E4-07', { exact: true }).waitFor();
+  await paired.getByText('GB 2894—2025 · G1-30', { exact: true }).waitFor();
+  await page.getByRole('button', { name: '练习', exact: true }).click();
+  await page.getByRole('button', { name: '选择题库', exact: true }).click();
+  const options = page.getByRole('dialog');
+  await options.getByRole('checkbox', { name: '核心', exact: true }).uncheck();
+  await options.getByRole('checkbox', { name: '新旧对照', exact: true }).check();
+  await options.getByText('可练 94 题', { exact: true }).waitFor();
+  await options.getByRole('button', { name: '确定' }).click();
+  await options.waitFor({ state: 'hidden' });
+  await page.getByText('可练 94 题', { exact: true }).waitFor();
 });
