@@ -151,3 +151,29 @@
 ### Status
 
 [OK] **Completed**
+
+
+## Session 6: MIT 许可与设置页项目链接
+<!-- trellis-session: v=2 fp=4688e43a314ae2ba -->
+
+**Date**: 2026-12-04
+**Task**: MIT 许可与设置页项目链接
+**Branch**: `codex/mit-project-link`
+
+### Summary
+
+加入 MIT 许可和设置页 GitHub 链接，交付内置完整题库的体验构建 1001。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `5946c7a98d27` | feat: add MIT license and project link |
+
+### Testing
+
+- [OK] Android 8.0 与 16 模拟器、Chromium、Node、Python、Android lint、APK 签名和资源核对通过。
+
+### Status
+
+[OK] **Completed**
