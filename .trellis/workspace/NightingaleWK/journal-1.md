@@ -129,3 +129,25 @@
 ### Next Steps
 
 - 合入 main 后触发正式签名发布，并核对公开下载。
+
+
+## Session 5: 优化图册、练习与设置导航
+<!-- trellis-session: v=2 fp=bcc8a047ca9c033b -->
+
+**Date**: 2026-12-04
+**Task**: 优化图册、练习与设置导航
+**Branch**: `codex/study-navigation-polish`
+
+### Summary
+
+完成四栏一级导航、详情收藏和题表、主题切换及练习单行操作栏。用完整资料跑通浏览器验证，并在单台限额 Android 11 模拟器验证长按、主题、收藏、答题和续练。生成本地调试包并关闭模拟器。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `4a89291bb3d7` | feat: refine study navigation |
+
+### Status
+
+[OK] **Completed**
