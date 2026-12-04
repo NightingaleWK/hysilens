@@ -23,8 +23,10 @@ The same static UI runs in a browser and Android WebView. Keep learning and revi
 - Web Storage `hysilens.study.v2` saves the learning snapshot. When v2 is absent, read `hysilens.study.v1` and migrate the saved marks and verifiable results from the one saved run. Keep the v1 bytes for rollback. The Android asset origin is stable across upgrades. A valid replacement opens the core catalog and reconciles learning data by ID.
 - `practice.scopes` accepts `all` or a union of `core`, `revised` and `legacy` (the linked comparison versions). The original catalog search and filters are independent. A quiz defaults to five and takes the selected number of distinct items up to the available pool.
 - Run state contains `token`, `cursor`, `queue`, `bookAnchor` and per-ID `answers`. `answeredCount(run)` counts submitted grades. Grade events require the current run token, the active question ID and its revealed state. Runs finish when every queued ID is graded.
-- `marks` tracks mastered items. `mistakes` records wrong answers, and `stars` records manual selections. `attempts[id]` has cumulative `correct` and `wrong` counts and `last`. Clearing correct members records a list-specific undo and leaves attempts available for the detail view.
-- Web Storage `hysilens.theme` accepts `light`, `dark` or `system`. Resolve `system` using the native WebView setting or the browser media query. Style the interface from the resolved theme and put sign images on a neutral light canvas.
+- `marks` tracks mastered items for the catalog count and the unlearned filter. A manual toggle writes only `marks`. A submitted correct grade sets the mark, and a wrong grade clears it. `mistakes` records wrong answers, and `stars` records favorites. `attempts[id]` has cumulative `correct` and `wrong` counts and `last`. Clearing correct members records a list-specific undo and leaves attempts available for the detail view.
+- The catalog, practice, review and settings pages share the primary navigation. The catalog import screen also exposes settings. Detail, run and result pages use the compact header's back action. Detail and run actions live outside the `#main` scroller so the last part of the content remains reachable.
+- The only favorite toggle belongs to the current sign detail. A revealed exercise can open the sign detail through `查看详情`. Its standalone detail omits the list book so unrevealed run items stay hidden.
+- Web Storage `hysilens.theme` accepts `light`, `dark` or `system`. The header icon cycles these preferences and the Settings page selects them directly. Both controls use the same preference writer. Resolve `system` using the native WebView setting or the browser media query. Style the interface from the resolved theme and put sign images on a neutral light canvas.
 
 ## 4. Validation and errors
 
@@ -53,7 +55,7 @@ Run `npm run check`, `npm test`, and `npm run test:browser`. Exercise initial im
 
 Exercise a fresh launch with packaged data and a relaunch after manually choosing different data. Verify that the saved catalog wins on relaunch, the retry screen preserves progress during a transient read failure, and the default build offers the importer.
 
-Exercise v1 to v2 restoration, jumping ahead and revisiting a graded question, reopening the book, deduplicated scope selection, both review modes and clearing or undoing the current list. Verify count and membership persistence across a force-stop. Exercise both themes at a narrow viewport and verify the bottom bar position during swipes at both content edges.
+Exercise v1 to v2 restoration, jumping ahead and revisiting a graded question, reopening the book, deduplicated scope selection, both review modes and clearing or undoing the current list. Verify count and membership persistence across a force-stop. At a narrow viewport, check the four root tabs at both scroll edges and the single-row run dock at default text size. Hold the catalog card and tab controls in WebView to check that the native tap highlight is suppressed. Check text editing and visible keyboard focus separately so the long-press treatment stays scoped to controls and read-only media.
 
 ## 7. Import and navigation examples
 
@@ -62,6 +64,8 @@ Resolve `await HysilensCatalog.importFile(file)` and then `await HysilensCatalog
 Use `HysilensCatalog.parseHTML` on the packaged text and activate the resulting catalog through the usual startup path. Reserve `replace` for a valid file explicitly selected by the user.
 
 A detail or overlay returns `true` after scheduling a history back operation. A catalog root returns `false` immediately. Forward that Boolean to the native callback so each back input has one owner. Store page history scroll and focus from the `#main` scroller. The book stores a question index from the run so changing viewport dimensions still recovers the same part of the queue.
+
+List details store `detailIds` and `detailIndex` in the in-page history entry. Capture the ordered IDs from the opened list. Previous, next and the detail book replace the detail entry so one Back returns to the origin. For example, with visible IDs `[G1-01, G1-02]`, switching from `G1-01` to an out-of-scope 2013 counterpart changes the displayed ID and retains index 0. Next then opens `G1-02`. Use the displayed ID for favorite and mastery changes, then re-evaluate the origin list on return.
 
 For grading, pass the current token and permanent question ID.
 

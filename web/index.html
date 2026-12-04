@@ -14,18 +14,24 @@
 <body>
   <input id="catalog-file" type="file" accept=".html,.htm,text/html" hidden>
   <div id="shell">
-    <header class="app-header">
+    <header class="app-header" id="app-header">
       <div class="header-inner frame">
+        <button id="page-back" class="text-button page-back" type="button" data-action="back" hidden>
+          <span class="direction-icon icon-back" aria-hidden="true"></span>返回
+        </button>
         <span class="app-icon" aria-hidden="true">ϟ</span>
         <div class="identity">
           <p>低压电工作业</p>
           <h1>电工安全标志</h1>
         </div>
-        <button id="settings-button" class="quiet-button" type="button" data-overlay="settings" aria-haspopup="dialog" hidden>设置</button>
+        <button id="theme-button" class="outline-button theme-switch" type="button" data-action="theme" aria-label="切换外观">
+          <span class="appearance-icon" aria-hidden="true"></span>
+        </button>
       </div>
     </header>
     <main id="main" class="frame">
       <p id="import-notice" class="notice" role="status" hidden></p>
+      <p id="theme-notice" class="notice" role="status" hidden>暂时无法保存外观设置。</p>
       <div id="storage-notice" class="notice" hidden>
         <p role="status" id="storage-message"></p>
         <button class="quiet-button" type="button" data-action="retry-storage" id="retry-storage"></button>
@@ -34,8 +40,11 @@
         <p class="empty" role="status">正在打开图册…</p>
       </div>
     </main>
+    <footer class="action-dock" id="action-dock" hidden>
+      <div class="frame dock-inner" id="page-actions"></div>
+    </footer>
     <footer class="tab-bar" id="tab-bar" hidden>
-      <nav class="frame tabs" aria-label="学习功能">
+      <nav class="frame tabs" aria-label="主导航">
         <button id="nav-catalog" type="button" data-nav="catalog" aria-current="page">
           <span class="tab-icon book-icon" aria-hidden="true"></span><span>图册</span>
         </button>
@@ -44,6 +53,9 @@
         </button>
         <button id="nav-review" type="button" data-nav="review">
           <span class="tab-icon review-icon" aria-hidden="true"></span><span>复习</span>
+        </button>
+        <button id="nav-settings" type="button" data-nav="settings">
+          <span class="tab-icon settings-icon" aria-hidden="true">⚙︎</span><span>设置</span>
         </button>
       </nav>
     </footer>

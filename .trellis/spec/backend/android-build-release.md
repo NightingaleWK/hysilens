@@ -39,7 +39,7 @@ Use `--fixture` on both content commands when building test materials. The impor
 | `web/data/` appears in Git or the APK contains a web asset outside the fixed inventory | CI or APK verification fails before publication. |
 | The local `studyHtml` property names a missing file | Gradle rejects the specified input. |
 | User cancels the picker or the selection is invalid | Resolve the file callback with an empty result for cancellation or an invalid URI. The web importer reports file validation errors for selected documents. |
-| No handler for the author browser intent | Keep the settings dialog available and show a short error toast. |
+| No handler for the author browser intent | Keep the settings page available and show a short error toast. |
 | Any signing variable is set without the complete set | Fail Gradle configuration. |
 | Android reports no available WebView provider during startup | Display a provider recovery message. Smoke test failures report `dumpsys webviewupdate` and relevant logcat tags. |
 | Dispatch SHA, checkout, and approved remote main disagree | Block the formal release. |

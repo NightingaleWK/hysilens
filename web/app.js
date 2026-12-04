@@ -8,15 +8,14 @@
   const storageKey = 'hysilens.study.v2';
   const legacyStorageKey = 'hysilens.study.v1';
   const themeKey = 'hysilens.theme';
-  const themeChoices = [['light', '白天'], ['dark', '夜间'], ['system', '跟随系统']];
+  const themeChoices = [['light', '浅色'], ['dark', '深色'], ['system', '跟随系统']];
   const systemTheme = window.matchMedia('(prefers-color-scheme: dark)');
   const assetOrigin = 'https://appassets.androidplatform.net';
   let theme = readTheme();
   let nativeTheme = '';
   let themePort = null;
-  let themeSaveFailed = false;
-  const runNames = { study: '看图背诵', quiz: '随机抽考', mistakes: '错题复习', stars: '星标复习' };
-  const reviewNames = { mistakes: '错题', stars: '星标' };
+  const runNames = { study: '看图背诵', quiz: '随机抽考', mistakes: '错题复习', stars: '收藏复习' };
+  const reviewNames = { mistakes: '错题', stars: '收藏' };
   const scopeNames = { all: '全部', core: '核心', revised: '新版专题', legacy: '新旧对照' };
   const categoryStyles = { '警告': 'c-warning', '禁止': 'c-prohibition', '指令': 'c-command', '提示': 'c-information' };
   const presets = {
@@ -29,6 +28,8 @@
   let bank;
   let progress;
   let appVersion;
+  let catalogReady = false;
+  let storageFailed = false;
   let storageIssue = '';
   let importing = false;
   let importStatus = { message: '', tone: '' };
@@ -36,6 +37,7 @@
   let backPending = false;
   let reviewList = 'mistakes';
   let bookJumped = false;
+  let detailBookJump = null;
 
   function esc(value) {
     return String(value).replace(/[&<>"']/g, function (character) { return escapes[character]; });
@@ -62,6 +64,17 @@
     if (themePort) themePort.postMessage(resolved);
   }
 
+  function syncThemeControls() {
+    const button = $('theme-button');
+    const name = themeChoices.find(function (choice) { return choice[0] === theme; })[1];
+    button.dataset.appearance = theme;
+    button.title = '切换外观 · ' + name;
+    button.setAttribute('aria-label', '切换外观，当前' + name);
+    view.querySelectorAll('input[name="appearance"]').forEach(function (option) {
+      option.checked = option.value === theme;
+    });
+  }
+
   function updateNativeTheme(value) {
     if (value !== 'light' && value !== 'dark') return;
     nativeTheme = value;
@@ -79,13 +92,14 @@
     if (!isThemeChoice(value)) return;
     theme = value;
     applyTheme();
+    syncThemeControls();
+    const notice = $('theme-notice');
     try {
       window.localStorage.setItem(themeKey, value);
-      themeSaveFailed = false;
+      notice.hidden = true;
     } catch (error) {
-      themeSaveFailed = true;
+      notice.hidden = false;
     }
-    $('theme-notice').hidden = !themeSaveFailed;
   }
 
   function fetchJSON(path) {
@@ -106,17 +120,13 @@
   }
 
   function renderImportStatus() {
-    const inSettings = entry && entry.overlay === 'settings';
     const notice = $('import-notice');
-    const dialogNotice = $('settings-import-notice');
-    notice.hidden = !importStatus.message || Boolean(inSettings);
-    notice.textContent = importStatus.message;
-    notice.dataset.tone = importStatus.tone;
-    if (dialogNotice) {
-      dialogNotice.hidden = !importStatus.message;
-      dialogNotice.textContent = importStatus.message;
-      dialogNotice.dataset.tone = importStatus.tone;
-    }
+    const settingsNotice = $('settings-import-notice');
+    const activeNotice = settingsNotice || notice;
+    notice.hidden = Boolean(settingsNotice) || !importStatus.message;
+    activeNotice.hidden = !importStatus.message;
+    activeNotice.textContent = importStatus.message;
+    activeNotice.dataset.tone = importStatus.tone;
     document.querySelectorAll('[data-action="import"]').forEach(function (button) { button.disabled = importing; });
   }
 
@@ -125,16 +135,15 @@
     renderImportStatus();
   }
 
-  function showImportEntry(storageFailed) {
-    view.innerHTML = `<section class="import-panel" aria-labelledby="import-title">
+  function importPage() {
+    return `<section class="import-panel" aria-labelledby="page-title">
       <span class="import-file-icon" aria-hidden="true"></span>
-      <h2 id="import-title">导入学习资料</h2>
+      <h2 id="page-title" tabindex="-1">导入学习资料</h2>
       <p>选择手机中保存的安全标志学习 HTML，导入后可离线练习。</p>
       <button id="import-button" class="primary wide" type="button" data-action="import">导入 HTML</button>
       <p class="import-file-types">支持 .html 和 .htm 文件</p>
       ${storageFailed ? '<button class="text-button" type="button" data-action="reload">重试读取本机资料</button>' : ''}
     </section>`;
-    if (storageFailed) setImportStatus('无法读取本机资料。你可以重试或重新导入 HTML。', 'error');
   }
 
   function activateBank(candidate, restored) {
@@ -151,7 +160,6 @@
       progress = engine.reduce(progress, { type: 'filters', filters: engine.normalizeFilters() });
       saveProgress();
     }
-    $('tab-bar').hidden = false;
     const run = progress.run;
     if (restored && run && !engine.runComplete(run)) {
       visit(runHome(run), runTab(run), null, true, true);
@@ -243,18 +251,6 @@
     return true;
   }
 
-  function starLabel(id, name) {
-    const starred = progress.stars[id] === true;
-    if (!name) return starred ? '取消星标' : '加星标';
-    return starred ? '取消' + name + '的星标' : '为' + name + '加星标';
-  }
-
-  function starButton(id, place, name) {
-    const starred = progress.stars[id] === true;
-    return `<button id="star-${place}-${id}" class="star-button" type="button" data-action="star" data-id="${id}"${name ? ' data-name="' + esc(name) + '"' : ''}
-      aria-pressed="${starred}" aria-label="${esc(starLabel(id, name))}" title="${starred ? '取消星标' : '加星标'}"><span aria-hidden="true">${starred ? '★' : '☆'}</span></button>`;
-  }
-
   function attemptLine(id) {
     const counts = progress.attempts[id] || { correct: 0, wrong: 0 };
     return `<p class="attempt-count">答对 ${counts.correct} 次 · 答错 ${counts.wrong} 次</p>`;
@@ -276,7 +272,7 @@
         <span class="card-name">${esc(item.name)}</span>
         ${status ? `<span class="card-mark ${status === '待复习' ? 'wrong' : 'known'}">${status}</span>` : ''}
       </span>
-    </button>${starButton(item.id, 'card', item.name)}</article>`;
+    </button></article>`;
   }
 
   function editionName(item) {
@@ -296,7 +292,7 @@
         <span class="card-image"><img src="${esc(item.images[0])}" alt="" loading="lazy" decoding="async"></span>
         <strong class="card-name">${esc(item.name)}</strong>
         ${item.images.length > 1 ? '<span class="comparison-source">' + item.images.length + ' 张图</span>' : ''}
-      </button>${starButton(id, 'catalog-version', editionName(item) + ' ' + item.name)}</div>`;
+      </button></div>`;
     }).join('')}</div></article>`;
   }
 
@@ -401,9 +397,8 @@
           <div class="comparison-copy">${editionLabel(version)}<strong class="card-name">${esc(version.name)}</strong></div>
           ${pictures(version, false, true)}
           ${current ? '<p class="comparison-current">正在查看</p>'
-            : `<div class="comparison-actions"><button id="version-${id}" type="button" class="text-button comparison-switch" data-compare-version="${id}"
-                aria-label="查看 ${editionName(version)} ${esc(version.name)}的说明">查看说明 <span aria-hidden="true">›</span></button>
-                ${starButton(id, 'detail-version', editionName(version) + ' ' + version.name)}</div>`}
+            : `<button id="version-${id}" type="button" class="text-button comparison-switch" data-compare-version="${id}"
+                aria-label="切换此版，${editionName(version)} ${esc(version.name)}">切换此版 <span aria-hidden="true">›</span></button>`}
         </article>`;
       }).join('')}</div>
     </section>`;
@@ -430,26 +425,40 @@
     const links = ids.map(function (id) {
       const other = bank.byId[id];
       const example = id[0] === 'F' ? '学习示意 · ' : '';
-      return `<div class="related-row"><button class="related" id="related-${id}" type="button" data-open-item="${id}">
+      return `<button class="related" id="related-${id}" type="button" data-open-item="${id}">
         <img src="${esc(other.images[0])}" alt="" loading="lazy">
         <span><strong>${esc(other.name)}</strong><small>${example}${esc(other.source)} · ${id}</small></span><span aria-hidden="true">›</span>
-      </button>${starButton(id, 'related', other.name)}</div>`;
+      </button>`;
     });
     return `<section class="related-section"><h3>${title}</h3>${links.join('')}</section>`;
   }
 
   function detail(item) {
-    const mark = progress.marks[item.id];
     return `<section aria-labelledby="page-title">
-      <button class="text-button return-link" type="button" data-action="back">‹ 返回</button>
-      <header class="section-heading title-with-star"><div><p class="caption">${item.id}</p><h2 id="page-title" tabindex="-1">${esc(item.name)}</h2>
-        ${attemptLine(item.id)}</div>${starButton(item.id, 'detail')}</header>
+      <header class="section-heading"><p class="caption">${item.id}</p><h2 id="page-title" tabindex="-1">${esc(item.name)}</h2>
+        ${attemptLine(item.id)}</header>
       <div class="detail-card">${detailPictures(item)}${signInformation(item)}</div>
-      <div class="mark-actions">
-        <button class="outline-button" type="button" id="toggle-known" data-action="mark" aria-pressed="${mark === 'known'}">${mark === 'known' ? '已掌握' : '标记已掌握'}</button>
-      </div>
       ${relatedSigns(item)}
     </section>`;
+  }
+
+  function detailActions(item) {
+    const starred = progress.stars[item.id] === true;
+    const mastered = progress.marks[item.id] === 'known';
+    const ids = entry.detailIds;
+    const index = entry.detailIndex;
+    return `<div class="detail-actions${ids ? '' : ' detail-actions-single'}" role="group" aria-label="详情操作">
+      ${ids ? `<button class="dock-button" type="button" data-action="navigate-detail" data-cursor="${index - 1}" ${index === 0 ? 'disabled' : ''}>
+          <span class="direction-icon icon-back" aria-hidden="true"></span>上一题</button>
+        <button class="dock-button dock-book" id="open-detail-book" type="button" data-overlay="detail-book" aria-haspopup="dialog">
+          <span class="dock-icon question-list-icon" aria-hidden="true"></span>题表</button>
+        <button class="dock-button" type="button" data-action="navigate-detail" data-cursor="${index + 1}" ${index === ids.length - 1 ? 'disabled' : ''}>
+          <span class="direction-icon icon-next" aria-hidden="true"></span>下一题</button>` : ''}
+      <button class="dock-button" type="button" id="detail-favorite" data-action="star" aria-label="收藏" aria-pressed="${starred}">
+        <span class="dock-icon favorite-icon" aria-hidden="true">${starred ? '★' : '☆'}</span>${starred ? '已收藏' : '收藏'}</button>
+      <button class="dock-button" type="button" id="toggle-known" data-action="mark" aria-label="标记已掌握" aria-pressed="${mastered}">
+        <span class="dock-icon mastered-icon" aria-hidden="true"></span>${mastered ? '已掌握' : '标记掌握'}</button>
+    </div>`;
   }
 
   function continueButton(list) {
@@ -487,7 +496,7 @@
     const ids = poolFor(list);
     const cleared = progress.cleared[list];
     const correct = ids.filter(latestCorrect).length;
-    const empty = list === 'mistakes' ? '暂无错题。答错的题会自动出现在这里。' : '暂无星标。点标志旁的 ☆ 就能加进来。';
+    const empty = list === 'mistakes' ? '暂无错题。答错的题会自动出现在这里。' : '暂无收藏。打开标志详情即可收藏。';
     const segments = Object.keys(reviewNames).map(function (name) {
       return `<button id="review-${name}" type="button" data-review-list="${name}" aria-pressed="${name === list}">${reviewNames[name]}</button>`;
     }).join('');
@@ -518,7 +527,7 @@
         const item = bank.byId[id];
         const ok = run.answers[id] === 'correct';
         return `<li><button type="button" class="result-item" data-action="navigate-question" data-token="${run.token}" data-cursor="${cursor}"><span>${esc(item.name)}</span>
-          <span class="${ok ? 'known' : 'wrong'}">${ok ? '答对' : '答错'}</span></button>${starButton(id, 'result', item.name)}</li>`;
+          <span class="${ok ? 'known' : 'wrong'}">${ok ? '答对' : '答错'}</span></button></li>`;
       }).join('')}</ul>
       <div class="action-row">
         <button class="outline-button" type="button" data-action="repeat" ${isReview(run.kind) && !poolFor(run.kind).length ? 'disabled' : ''}>再练一轮</button>
@@ -530,56 +539,81 @@
   function exercise(run) {
     const item = bank.byId[engine.currentId(run)];
     const answer = run.answers[item.id];
-    const complete = engine.runComplete(run);
-    const runData = `data-token="${run.token}" data-id="${item.id}"`;
-    const answerControls = answer === 'revealed' ? `<div class="answer-actions">
-      <button class="outline-button" type="button" id="grade-wrong" data-action="grade" data-result="wrong" ${runData}>答错</button>
-      <button class="primary" type="button" id="grade-correct" data-action="grade" data-result="correct" ${runData}>答对</button>
-      </div>` : (answer ? `<div class="submitted-answer"><p class="${answer === 'correct' ? 'known' : 'wrong'}">${answer === 'correct' ? '本题答对' : '本题答错'}</p>
-        ${complete ? '<button class="text-button" type="button" data-action="return-result">返回结果</button>' : ''}</div>`
-      : `<button class="primary wide" id="reveal-answer" type="button" data-action="reveal" ${runData}>显示答案</button>`);
+    const grade = answer === 'correct' ? '<p class="grade-note known">本题答对</p>'
+      : (answer === 'wrong' ? '<p class="grade-note wrong">本题答错</p>' : '');
     return `<section class="exercise" aria-labelledby="page-title">
-      <header class="section-heading exercise-heading title-with-star">
-        <div><h2 id="page-title" tabindex="-1">${runNames[run.kind]}</h2>
-          <p id="run-progress-label">第 ${run.cursor + 1} / ${run.queue.length} 题</p></div>
-        ${starButton(item.id, 'question')}
+      <header class="section-heading exercise-heading">
+        <h2 id="page-title" tabindex="-1">${runNames[run.kind]}</h2>
+        <p id="run-progress-label">第 ${run.cursor + 1} / ${run.queue.length} 题</p>
       </header>
       <progress value="${engine.answeredCount(run)}" max="${run.queue.length}" aria-label="已答题数"></progress>
       <div class="question-card">
-        ${answer ? `<div class="answer" id="revealed-answer"><h3 id="answer-title" tabindex="-1">${esc(item.name)}</h3>${attemptLine(item.id)}
+        ${answer ? `<div class="answer" id="revealed-answer"><div class="answer-heading">
+          <h3 id="answer-title" tabindex="-1">${esc(item.name)}</h3>
+          <button class="text-button exercise-detail" type="button" id="exercise-detail" data-open-item="${item.id}">查看详情</button>
+          </div>${attemptLine(item.id)}${grade}
           ${detailPictures(item)}${signInformation(item)}${relatedSigns(item)}</div>`
           : pictures(item, true) + '<p class="question-prompt">请口述标志的名称、类别、作用和常见设置位置。</p>'}
-      </div>
-      <div class="exercise-actions">
-        <nav class="question-tools" aria-label="题目导航">
-          <button class="quiet-button" type="button" data-action="navigate-question" data-token="${run.token}" data-cursor="${run.cursor - 1}" ${run.cursor === 0 ? 'disabled' : ''}>上一题</button>
-          <button class="outline-button" id="open-book" type="button" data-overlay="book" aria-haspopup="dialog">题本</button>
-          <button class="quiet-button" type="button" data-action="navigate-question" data-token="${run.token}" data-cursor="${run.cursor + 1}" ${run.cursor === run.queue.length - 1 ? 'disabled' : ''}>下一题</button>
-        </nav>
-        ${answerControls}
       </div>
     </section>`;
   }
 
+  function exerciseActions(run) {
+    const id = engine.currentId(run);
+    const answer = run.answers[id];
+    const runData = `data-token="${run.token}" data-id="${id}"`;
+    let answers = '';
+    if (!answer) {
+      answers = `<button class="primary" id="reveal-answer" type="button" data-action="reveal" ${runData}>显示答案</button>`;
+    } else if (answer === 'revealed') {
+      answers = `<button class="outline-button" type="button" id="grade-wrong" data-action="grade" data-result="wrong" ${runData}>答错</button>
+        <button class="primary" type="button" id="grade-correct" data-action="grade" data-result="correct" ${runData}>答对</button>`;
+    } else if (engine.runComplete(run)) {
+      answers = '<button class="outline-button" type="button" data-action="return-result">返回结果</button>';
+    }
+    return `<div class="exercise-actions">
+      <nav class="question-tools" aria-label="题目导航">
+        <button class="dock-button" type="button" aria-label="上一题" data-action="navigate-question" data-token="${run.token}"
+          data-cursor="${run.cursor - 1}" ${run.cursor === 0 ? 'disabled' : ''}><span class="direction-icon icon-back" aria-hidden="true"></span></button>
+        <button class="dock-button dock-book" id="open-book" type="button" data-overlay="book" aria-haspopup="dialog">题本</button>
+        <button class="dock-button" type="button" aria-label="下一题" data-action="navigate-question" data-token="${run.token}"
+          data-cursor="${run.cursor + 1}" ${run.cursor === run.queue.length - 1 ? 'disabled' : ''}><span class="direction-icon icon-next" aria-hidden="true"></span></button>
+      </nav>
+      ${answers ? '<div class="answer-actions">' + answers + '</div>' : ''}
+    </div>`;
+  }
+
   function settings() {
     const choices = themeChoices.map(function (choice) {
-      return `<label><input type="radio" name="appearance" value="${choice[0]}"${choice[0] === theme ? ' checked' : ''}><span>${choice[1]}</span></label>`;
+      return `<label><input type="radio" name="appearance" value="${choice[0]}"${choice[0] === theme ? ' checked' : ''}>
+        <span class="theme-choice" data-appearance="${choice[0]}"><span class="appearance-icon" aria-hidden="true"></span>${choice[1]}</span>
+      </label>`;
     }).join('');
     const libraryInfo = bank ? `<p>${esc(bank.fileName)}</p><small>${bank.items.length} 项标志</small>` : '<p>尚未导入</p>';
-    return `<fieldset class="appearance-setting">
-        <legend>外观</legend>
-        <div class="theme-choices">${choices}</div>
-        <p id="theme-notice" class="settings-hint" role="status"${themeSaveFailed ? '' : ' hidden'}>暂时无法保存外观设置。</p>
-      </fieldset>
-      <section class="settings-library" aria-labelledby="settings-library-title">
-        <div class="current-library"><h3 id="settings-library-title">当前资料</h3>${libraryInfo}</div>
-        <p id="settings-import-notice" class="notice" role="status" hidden></p>
-        <button id="replace-import-button" class="outline-button wide" type="button" data-action="import">导入 HTML</button>
-      </section>
-      <div class="settings-about">
-        <a class="author-link" href="https://nightingalewk.cn/"><span>作者 <strong>NightingaleWK</strong></span><span aria-hidden="true">↗</span></a>
-        ${appVersion ? '<p class="version-info">应用 v' + esc(appVersion) + '</p>' : ''}
-      </div>`;
+    return `<section aria-labelledby="page-title">
+      <header class="section-heading"><h2 id="page-title" tabindex="-1">设置</h2></header>
+      <div class="settings-grid">
+        <div class="settings-card">
+          <fieldset class="appearance-setting">
+            <legend>外观</legend>
+            <div class="theme-choices">${choices}</div>
+          </fieldset>
+        </div>
+        <section class="settings-card settings-library" aria-labelledby="settings-library-title">
+          <div class="current-library"><h3 id="settings-library-title">当前资料</h3>${libraryInfo}</div>
+          <p id="settings-import-notice" class="notice" role="status" hidden></p>
+          <button id="replace-import-button" class="outline-button wide" type="button" data-action="import">导入 HTML</button>
+        </section>
+        <div class="settings-card settings-about">
+          <a class="author-link" href="https://nightingalewk.cn/">
+            <span class="author-icon" aria-hidden="true">N</span>
+            <span><span class="author-caption">作者</span> <strong>NightingaleWK</strong></span>
+            <span class="external-arrow" aria-hidden="true">↗</span>
+          </a>
+          ${appVersion ? '<p class="version-info">应用 v' + esc(appVersion) + '</p>' : ''}
+        </div>
+      </div>
+    </section>`;
   }
 
   function scopePanel() {
@@ -636,9 +670,30 @@
       </div>`;
   }
 
+  function detailBook(item) {
+    return `<div class="detail-book-list" id="detail-book-list" role="group" aria-label="当前列表">
+      ${item.detailIds.map(function (id, index) {
+        const sign = bank.byId[id];
+        return `<button class="detail-book-row" id="detail-book-${index}" type="button" data-action="detail-book-item"
+          data-cursor="${index}" ${index === item.detailIndex ? 'aria-current="step"' : ''}>
+          <span aria-hidden="true">${index + 1}</span><strong>${esc(sign.name)}</strong><small>${id}</small>
+        </button>`;
+      }).join('')}
+    </div>`;
+  }
+
+  function renderActions() {
+    let content = '';
+    if (entry.page === 'detail') content = detailActions(bank.byId[entry.id]);
+    else if (entry.page === 'run') content = exerciseActions(progress.run);
+    $('action-dock').hidden = !content;
+    $('page-actions').innerHTML = content;
+  }
+
   function renderPage() {
-    if (!bank) return;
+    if (!catalogReady) return;
     switch (entry.page) {
+      case 'settings': view.innerHTML = settings(); break;
       case 'practice': view.innerHTML = practice(); break;
       case 'mistakes':
       case 'stars':
@@ -649,29 +704,37 @@
       case 'run': view.innerHTML = exercise(progress.run); break;
       case 'result': view.innerHTML = result(progress.run); break;
       default:
-        view.innerHTML = catalog();
-        updateCatalog();
+        view.innerHTML = bank ? catalog() : importPage();
+        if (bank) updateCatalog();
     }
-    $('tab-bar').querySelectorAll('[data-nav]').forEach(function (tab) {
+    const secondary = entry.page === 'detail' || entry.page === 'run' || entry.page === 'result';
+    const tabs = $('tab-bar');
+    tabs.hidden = secondary;
+    $('app-header').classList.toggle('subpage', secondary);
+    $('page-back').hidden = !secondary;
+    $('nav-practice').disabled = !bank;
+    $('nav-review').disabled = !bank;
+    tabs.querySelectorAll('[data-nav]').forEach(function (tab) {
       if (tab.dataset.nav === entry.tab) tab.setAttribute('aria-current', 'page');
       else tab.removeAttribute('aria-current');
     });
+    renderActions();
   }
 
   function dialogInfo(item) {
     switch (item.overlay) {
-      case 'settings': return { title: '设置', content: settings() };
       case 'filters': return { title: '筛选', content: filterPanel() };
       case 'scope': return { title: '选择题库', content: scopePanel() };
       case 'run-options': return { title: runNames[item.kind], content: runOptions(item.kind) };
       case 'book': return { title: '题本', content: bookPanel(progress.run) };
+      case 'detail-book': return { title: '题表', content: detailBook(item) };
       case 'restart':
         return { title: '开始新一轮？', content: `<p>开始新一轮会替换当前练习进度。</p>
           <div class="action-row"><button class="outline-button" type="button" data-action="back">取消</button>
           <button class="primary" type="button" data-action="confirm-start">开始新一轮</button></div>` };
       case 'image': {
         const sign = bank.byId[item.imageId];
-        return { title: sign.name, content: `<div class="zoom-meta"><p class="zoom-source">${esc(sign.source)} · ${sign.id}</p>${starButton(sign.id, 'image')}</div>
+        return { title: sign.name, content: `<p class="zoom-source">${esc(sign.source)} · ${sign.id}</p>
           <img class="enlarged" src="${esc(sign.images[item.imageIndex])}" alt="${esc(sign.name)} 图样">` };
       }
     }
@@ -682,7 +745,7 @@
     const dialog = $('dialog');
     dialog.innerHTML = `<header class="dialog-heading"><h2 id="dialog-title">${esc(information.title)}</h2>
       <button class="quiet-button" type="button" data-action="back">关闭</button></header>${information.content}`;
-    dialog.classList.toggle('book-dialog', entry.overlay === 'book');
+    dialog.classList.toggle('book-dialog', entry.overlay === 'book' || entry.overlay === 'detail-book');
     $('overlay').hidden = false;
     document.body.classList.add('dialog-open');
     dialog.scrollTop = 0;
@@ -695,6 +758,10 @@
       const index = run.bookAnchor === null ? run.cursor : run.bookAnchor;
       grid.scrollTop = $('book-question-' + index).offsetTop;
       grid.dataset.openedAt = grid.scrollTop;
+    } else if (entry.overlay === 'detail-book') {
+      const list = $('detail-book-list');
+      const current = $('detail-book-' + entry.detailIndex);
+      list.scrollTop = current.offsetTop;
     }
   }
 
@@ -709,7 +776,7 @@
     const scheduledEntry = entry;
     window.requestAnimationFrame(function () {
       if (entry !== scheduledEntry) return;
-      const target = focus && $(focus);
+      const target = focus && ($(focus) || $('page-title'));
       if (target) target.focus({ preventScroll: true });
       main.scrollTop = position;
     });
@@ -719,6 +786,7 @@
     const currentPosition = position === undefined ? main.scrollTop : position;
     const focused = focus || document.activeElement.id;
     renderPage();
+    renderImportStatus();
     restorePosition(currentPosition, focused);
   }
 
@@ -742,10 +810,12 @@
     entry = saved;
   }
 
-  function visit(page, tab, id, replace, refreshPage) {
+  function visit(page, tab, id, replace, refreshPage, detailContext) {
     rememberPage();
     const depth = entry ? entry.depth + (replace ? 0 : 1) : 0;
-    const next = { hysilens: true, page: page, tab: tab, id: id || null, depth: depth, scroll: 0, focus: 'page-title' };
+    const next = Object.assign({
+      hysilens: true, page: page, tab: tab, id: id || null, depth: depth, scroll: 0, focus: 'page-title'
+    }, detailContext);
     if (page === 'run' || page === 'result') {
       next.runToken = progress.run.token;
       if (page === 'run' && entry && entry.page === 'result' && entry.runToken === next.runToken &&
@@ -753,6 +823,33 @@
     }
     window.history[replace ? 'replaceState' : 'pushState'](next, '');
     applyEntry(next, refreshPage);
+  }
+
+  function openDetail(id) {
+    const fromList = entry.page === 'catalog' || isReview(entry.page);
+    const ids = fromList ? Array.from(view.querySelectorAll('[data-open-item]'), function (button) {
+      return button.dataset.openItem;
+    }) : null;
+    const context = ids ? { detailIds: ids, detailIndex: ids.indexOf(id) } : null;
+    visit('detail', entry.tab, id, false, false, context);
+  }
+
+  function switchVersion(id) {
+    const ids = entry.detailIds;
+    const index = ids ? ids.indexOf(id) : -1;
+    const context = ids ? { detailIds: ids, detailIndex: index === -1 ? entry.detailIndex : index } : null;
+    visit('detail', entry.tab, id, entry.page === 'detail', false, context);
+  }
+
+  function navigateDetail(index, fromBook) {
+    const ids = entry.detailIds;
+    if (!ids || !bank.byId[ids[index]]) return;
+    if (fromBook) {
+      detailBookJump = index;
+      back();
+    } else {
+      visit('detail', entry.tab, ids[index], true, false, { detailIds: ids, detailIndex: index });
+    }
   }
 
   function overlay(kind, values, replace) {
@@ -810,22 +907,6 @@
     const field = $('quiz-count');
     $('confirm-quiz').disabled = !field.validity.valid || !Number.isSafeInteger(field.valueAsNumber);
     $('quiz-limit').textContent = $('confirm-quiz').disabled ? '请输入 1 到 ' + field.max + ' 的整数。' : '最多可抽 ' + field.max + ' 题';
-  }
-
-  function toggleStar(id) {
-    if (!bank.byId[id] || !commit({ type: 'toggle-star', id: id })) return;
-    if (entry.page === 'stars' && !entry.overlay && !progress.stars[id]) {
-      refresh('review-stars');
-      return;
-    }
-    const starred = progress.stars[id] === true;
-    document.querySelectorAll('[data-action="star"]').forEach(function (button) {
-      if (button.dataset.id !== id) return;
-      button.setAttribute('aria-pressed', String(starred));
-      button.setAttribute('aria-label', starLabel(id, button.dataset.name));
-      button.title = starred ? '取消星标' : '加星标';
-      button.firstElementChild.textContent = starred ? '★' : '☆';
-    });
   }
 
   function showReview(list) {
@@ -894,11 +975,18 @@
     switch (data.action) {
       case 'import': fileInput.click(); break;
       case 'back': back(); break;
-      case 'mark':
-        commit({ type: 'toggle-known', id: entry.id });
-        refresh(button.id);
+      case 'theme': {
+        const index = themeChoices.findIndex(function (choice) { return choice[0] === theme; });
+        selectTheme(themeChoices[(index + 1) % themeChoices.length][0]);
         break;
-      case 'star': toggleStar(data.id); break;
+      }
+      case 'mark':
+      case 'star':
+        if (commit({ type: data.action === 'mark' ? 'toggle-known' : 'toggle-star', id: entry.id })) {
+          renderActions();
+          $(button.id).focus({ preventScroll: true });
+        }
+        break;
       case 'clear-correct':
       case 'undo-clear':
         if (commit({ type: data.action, list: entry.page })) refresh('review-' + entry.page);
@@ -930,6 +1018,8 @@
       }
       case 'navigate-question': navigateQuestion(button, false); break;
       case 'book-question': navigateQuestion(button, true); break;
+      case 'navigate-detail': navigateDetail(Number(data.cursor), false); break;
+      case 'detail-book-item': navigateDetail(Number(data.cursor), true); break;
       case 'return-result':
         if (entry.fromResult) back();
         else visit('result', entry.tab, null, true);
@@ -967,25 +1057,23 @@
     const button = event.target.closest('button');
     if (!button || button.disabled || backPending) return;
     if (entry && entry.overlay && !button.closest('#dialog')) return;
-    if (button.dataset.action === 'reload' || button.dataset.action === 'import' || button.dataset.action === 'back') {
+    if (['reload', 'import', 'back', 'theme'].indexOf(button.dataset.action) !== -1) {
       action(button);
       return;
     }
-    if (button.dataset.overlay === 'settings') {
-      overlay('settings');
-      return;
-    }
-    if (!bank) return;
     if (button.dataset.nav) {
       const tab = button.dataset.nav;
       if (tab === 'review') showReview(reviewList);
       else if (entry.page !== tab) visit(tab, tab);
-    } else if (button.dataset.reviewList) {
+      return;
+    }
+    if (!bank) return;
+    if (button.dataset.reviewList) {
       showReview(button.dataset.reviewList);
     } else if (button.dataset.compareVersion) {
-      visit('detail', entry.tab, button.dataset.compareVersion, entry.page === 'detail');
+      switchVersion(button.dataset.compareVersion);
     } else if (button.dataset.openItem) {
-      visit('detail', entry.tab, button.dataset.openItem);
+      openDetail(button.dataset.openItem);
     } else if (button.dataset.preset) {
       applyFilters(presets[button.dataset.preset]);
     } else if (button.dataset.overlay) {
@@ -994,10 +1082,14 @@
   }
 
   document.addEventListener('click', click);
+  document.addEventListener('contextmenu', function (event) {
+    if (event.target.closest('button, .picture, .enlarged, .theme-choices label, .scope-choice, .check-field')) {
+      event.preventDefault();
+    }
+  });
   fileInput.addEventListener('change', importSelection);
   $('overlay').addEventListener('click', function (event) { if (event.target === $('overlay')) back(); });
   $('dialog').addEventListener('change', function (event) {
-    if (event.target.name === 'appearance') selectTheme(event.target.value);
     if (event.target.name === 'practice-scope') changeScope(event.target);
   });
   $('dialog').addEventListener('input', function (event) {
@@ -1005,6 +1097,9 @@
   });
   view.addEventListener('input', function (event) {
     if (event.target.id === 'sign-search') applyFilters({ query: event.target.value });
+  });
+  view.addEventListener('change', function (event) {
+    if (event.target.name === 'appearance') selectTheme(event.target.value);
   });
   document.addEventListener('keydown', function (event) {
     if (!entry || !entry.overlay) return;
@@ -1027,6 +1122,8 @@
     backPending = false;
     const jumped = bookJumped;
     bookJumped = false;
+    const detailIndex = detailBookJump;
+    detailBookJump = null;
     if (entry && entry.overlay === 'book' && !jumped) rememberBookPosition(entry.runToken);
     if (event.state && event.state.hysilens) {
       const next = event.state;
@@ -1034,11 +1131,26 @@
       const missingImage = next.overlay === 'image' && (!image || !image.images[next.imageIndex]);
       const run = progress && progress.run;
       const missingRun = (next.page === 'run' || next.page === 'result') && (!run || next.runToken !== run.token);
-      if (missingRun || (next.page === 'detail' && (!bank || !bank.byId[next.id])) || missingImage) {
-        const page = next.tab === 'review' ? reviewList : next.tab;
-        const fallback = Object.assign({}, next, { page: page, id: null, overlay: null, scroll: 0, focus: 'page-title' });
+      const missingDetail = next.page === 'detail' && (!bank || !bank.byId[next.id]);
+      const unavailablePage = !bank && (next.overlay || (next.page !== 'catalog' && next.page !== 'settings'));
+      const oldSettings = next.overlay === 'settings';
+      if (missingRun || missingDetail || missingImage || unavailablePage || oldSettings) {
+        const tab = oldSettings ? 'settings' : (bank ? next.tab : 'catalog');
+        const page = tab === 'review' ? reviewList : tab;
+        const fallback = Object.assign({}, next, { page: page, tab: tab, id: null, overlay: null, scroll: 0, focus: 'page-title' });
         window.history.replaceState(fallback, '');
         applyEntry(fallback);
+      } else if (next.page === 'detail' && next.detailIds && next.detailIds.some(function (id) { return !bank.byId[id]; })) {
+        const fallback = Object.assign({}, next, { detailIds: null, detailIndex: null });
+        if (fallback.overlay === 'detail-book') fallback.overlay = null;
+        window.history.replaceState(fallback, '');
+        applyEntry(fallback, true);
+      } else if (detailIndex !== null && next.page === 'detail' && !next.overlay) {
+        const destination = Object.assign({}, next, {
+          id: next.detailIds[detailIndex], detailIndex: detailIndex, scroll: 0, focus: 'page-title'
+        });
+        window.history.replaceState(destination, '');
+        applyEntry(destination, true);
       } else if (jumped && next.page === 'run' && !next.overlay) {
         const destination = Object.assign({}, next, { scroll: 0, focus: 'page-title' });
         window.history.replaceState(destination, '');
@@ -1049,12 +1161,12 @@
   window.hysilensBack = back;
   window.history.scrollRestoration = 'manual';
   applyTheme();
+  syncThemeControls();
   if (systemTheme.addEventListener) systemTheme.addEventListener('change', applyTheme);
   else systemTheme.addListener(applyTheme);
   window.addEventListener('message', connectNativeTheme);
 
   visit('catalog', 'catalog', null, true);
-  let storageFailed = false;
   const catalogLookup = library.load().then(function (saved) {
     return saved || loadBundledCatalog();
   }).catch(function () {
@@ -1065,8 +1177,11 @@
   Promise.all([catalogLookup, versionLookup]).then(function (assets) {
     const version = assets[1];
     if (version && typeof version.version === 'string') appVersion = version.version;
+    catalogReady = true;
     if (assets[0]) activateBank(assets[0], true);
-    else showImportEntry(storageFailed);
-    $('settings-button').hidden = false;
+    else {
+      renderPage();
+      if (storageFailed) setImportStatus('无法读取本机资料。你可以重试或重新导入 HTML。', 'error');
+    }
   });
 }(window.HysilensEngine, window.HysilensCatalog));
