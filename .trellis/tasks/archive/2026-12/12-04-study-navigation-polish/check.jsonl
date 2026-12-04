@@ -1,0 +1,2 @@
+{"file":".trellis/spec/frontend/offline-study-app.md","reason":"Verify catalog, progress, browser back, theme, and persisted practice regression paths."}
+{"file":".trellis/spec/backend/android-build-release.md","reason":"Verify the packaged UI and Android WebView integration."}

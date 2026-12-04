@@ -4,26 +4,19 @@
 
 ## 手机上使用
 
-在 Android 8.0 或更新的系统上安装 APK。首次打开后选择「导入 HTML」，从手机文件中选取已有的《低压电工安全标志_离线背诵与抽考.html》。图册、练习、错题和星标都可以离线使用。「复习」汇集答错的题和手动加星的标志。「设置」中可更换学习资料或切换外观。
+Android 8.0 或更新系统可安装。体验版首次打开即可进入图册。正式版首次使用时，通过「导入 HTML」选择手机上的《低压电工安全标志_离线背诵与抽考.html》。打开图册详情后，可在底栏翻题、打开题表、收藏和标记掌握。「复习」汇集答错的题和已收藏的标志。底部「设置」可更换学习资料，右上角图标可快速切换外观。学习功能可离线使用。
 
-## 本机构建自用 APK
+## 版本管理和安装包命名
 
-配置下文的 Android 工具链和本机签名后，在构建时传入学习 HTML 的绝对路径。
+| 类型 | 文件名 | 用途 |
+| --- | --- | --- |
+| 本地体验版 | `hysilens-v<基准版本>-preview.<构建号>.apk` | 每次实施任务完成时随完成说明交付。内置最终界面和完整题库，保存在本机 `dist/`，供用户验收。 |
+| 正式版 | `hysilens-v<正式版本>.apk` | 以正式应用签名，通过 GitHub Releases 交付。首次使用通过文件选择器导入资料。 |
 
-```bash
-./android/gradlew -p android -PstudyHtml="/absolute/path/to/学习页.html" :app:assembleRelease
-```
-
-签名读取 `HYSILENS_KEYSTORE`、`HYSILENS_STORE_PASSWORD`、`HYSILENS_KEY_ALIAS` 和 `HYSILENS_KEY_PASSWORD`。把生成的 `android/app/build/outputs/apk/release/app-release.apk` 保存到本机 `dist/`，从自己的设备安装。首次启动可直接使用包内题库。覆盖已有正式版时需使用相同的包名和签名，且版本代码至少与已安装版本相同。应用会优先使用手机上已导入的资料。
-
-题库原件和自用 APK 保存在个人设备上。公开发布使用默认构建参数，安装后通过「导入 HTML」使用资料。
-
-## 版本管理
-
-- `main` 记录项目基线和合入的改动，开发改动通过分支和 pull request 合入。
-- `version.json` 是版本号的唯一来源。首版为 `0.1.0`，Android `versionCode` 为 `1`。每个新发布的 APK 使用递增的 `versionCode`。
-- 正式版本为通过验收的指定提交创建 `v<版本号>` 标签，在 [GitHub Releases](https://github.com/NightingaleWK/hysilens/releases) 提供签名 APK。已发布的标签和 APK 保持可追溯。
-- 签名材料与本机输入文件保存在仓库之外。正式 APK 通过发布附件交付，自用 APK 保存在本机。
+- `main` 记录已合入的项目基线。开发改动通过分支和 pull request 合入，开发分支上的最终改动可直接构建体验版。
+- `version.json` 记录正式版本和正式 Android `versionCode`。正式版本依次用主版本、次版本和修订版本表达不兼容变更、兼容新功能和修复。下一次正式发布将正式 `versionCode` 加一，并为通过验收的提交创建 `v<正式版本>` 标签。
+- 体验包沿用 `version.json` 的基准版本，构建号另从 `1000` 开始逐包递增，基准版本变化时接着编号。构建号也是体验包的 Android `versionCode`。例如 `hysilens-v0.2.0-preview.1000.apk` 以 `0.2.0` 为基准，体验构建号为 `1000`。
+- 体验版使用固定的调试包名和本机签名，可在同一签名下覆盖较早的体验版。已在手机上导入的资料优先使用。体验包、题库原件和构建记录保存在个人设备。 [体验包构建与验收规则](.trellis/spec/backend/android-build-release.md#8-local-preview-numbering-and-delivery)
 
 ## 项目记录
 

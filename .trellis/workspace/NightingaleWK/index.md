@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 4
+- **Total Sessions**: 5
 - **Last Active**: 2026-12-04
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~131 | Active |
+| `journal-1.md` | ~153 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 5 | 2026-12-04 | 优化图册、练习与设置导航 | `4a89291bb3d7` | `codex/study-navigation-polish` |
 | 4 | 2026-12-04 | 准备 Hysilens v0.2.0 发布 | `53b6321` | `codex/study-experience` |
 | 3 | 2026-12-04 | 电工安全标志学习体验改版 | `f2a4634fcd11` | `codex/study-experience` |
 | 2 | 2026-12-03 | Hysilens 本机自用 APK 内置题库 | `cd853d32487e` | `codex/local-study-apk` |
