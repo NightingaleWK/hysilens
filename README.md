@@ -42,3 +42,7 @@ npm run test:browser
 本机审查学习资料时，可用 `python3 tools/import_content.py --html <学习页.html> --pdf <参考图册.pdf>` 提取资料，再运行 `python3 tools/check_content.py`。原件和本机生成的 `web/data/` 用于核对素材。公开 APK 从使用者选择的文件读取题库。
 
 Android 使用 JDK 17、Android SDK Platform 36、Build Tools 36.0.0 和项目自带的 Gradle Wrapper。配置 SDK 后运行 `./android/gradlew -p android :app:lintDebug :app:assembleDebug`，得到 `android/app/build/outputs/apk/debug/app-debug.apk`。 [签名和发布流程](docs/releases/publishing.md)
+
+## 开源许可
+
+本项目的代码和相关文档采用 MIT 许可。题库原件、第三方素材和依赖沿用各自的授权。 [MIT 许可全文](LICENSE)

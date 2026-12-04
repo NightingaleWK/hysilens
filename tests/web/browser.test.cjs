@@ -93,12 +93,13 @@ async function selectFixture(page, data = fixture()) {
   });
 }
 
-test('settings on the import screen follow the system, remember an override and link to the author', async (t) => {
+test('settings on the import screen handle themes, author and project links', async (t) => {
   const page = await openPage(t, { import: false });
   const theme = () => page.locator('html').getAttribute('data-theme');
   const settings = page.locator('#nav-settings');
   const quickTheme = page.locator('#theme-button');
   const authorUrl = 'https://nightingalewk.cn/';
+  const projectUrl = 'https://github.com/NightingaleWK/hysilens';
 
   await page.emulateMedia({ colorScheme: 'dark' });
   await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
@@ -135,6 +136,16 @@ test('settings on the import screen follow the system, remember an override and 
   assert.ok(await author.evaluate((link) => document.activeElement === link));
   await page.route(authorUrl, (route) => route.fulfill({ body: '作者网站' }));
   await Promise.all([page.waitForURL(authorUrl), page.keyboard.press('Enter')]);
+
+  await page.goBack();
+  await settings.click();
+  await author.focus();
+  await page.keyboard.press('Tab');
+  const project = page.getByRole('link', { name: '开源项目 GitHub · NightingaleWK/hysilens' });
+  assert.equal(await project.getAttribute('href'), projectUrl);
+  assert.ok(await project.evaluate((link) => document.activeElement === link));
+  await page.route(projectUrl, (route) => route.fulfill({ body: '项目源码' }));
+  await Promise.all([page.waitForURL(projectUrl), page.keyboard.press('Enter')]);
 });
 
 test('touching both scroll edges keeps the four bottom tabs in place', async (t) => {

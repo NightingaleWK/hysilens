@@ -313,7 +313,7 @@ main {
 }
 .theme-choices input:focus + .theme-choice { outline: 2px solid var(--focus); outline-offset: 2px; }
 .theme-choices input:focus:not(:focus-visible) + .theme-choice { outline: none; }
-.author-link {
+.about-link {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   grid-gap: .66rem;
@@ -322,7 +322,8 @@ main {
   color: var(--accent-ink);
   text-decoration: none;
 }
-.author-icon {
+.about-link + .about-link { margin-top: .45rem; }
+.about-link-icon {
   display: grid;
   place-items: center;
   width: 2.7rem;
@@ -332,8 +333,8 @@ main {
   font-size: 1.31rem;
   font-weight: 800;
 }
-.author-caption { display: block; color: var(--muted); font-size: .79rem; }
-.author-link strong { overflow-wrap: break-word; }
+.about-link-caption { display: block; color: var(--muted); font-size: .79rem; }
+.about-link strong { overflow-wrap: break-word; }
 .external-arrow { width: 1.6rem; text-align: center; }
 
 .catalog-heading {
