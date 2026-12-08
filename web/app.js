@@ -605,9 +605,14 @@
           <button id="replace-import-button" class="outline-button wide" type="button" data-action="import">导入 HTML</button>
         </section>
         <div class="settings-card settings-about">
-          <a class="author-link" href="https://nightingalewk.cn/">
-            <span class="author-icon" aria-hidden="true">N</span>
-            <span><span class="author-caption">作者</span> <strong>NightingaleWK</strong></span>
+          <a class="about-link" href="https://nightingalewk.cn/">
+            <span class="about-link-icon" aria-hidden="true">N</span>
+            <span><span class="about-link-caption">作者</span> <strong>NightingaleWK</strong></span>
+            <span class="external-arrow" aria-hidden="true">↗</span>
+          </a>
+          <a class="about-link" href="https://github.com/NightingaleWK/hysilens">
+            <span class="about-link-icon" aria-hidden="true">&lt;/&gt;</span>
+            <span><span class="about-link-caption">开源项目</span> <strong>GitHub · NightingaleWK/hysilens</strong></span>
             <span class="external-arrow" aria-hidden="true">↗</span>
           </a>
           ${appVersion ? '<p class="version-info">应用 v' + esc(appVersion) + '</p>' : ''}

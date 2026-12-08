@@ -52,6 +52,7 @@ public final class MainActivity extends ComponentActivity {
     private static final String APP_ORIGIN = "https://" + HOST;
     private static final String APP_URL = APP_ORIGIN + INDEX_PATH;
     private static final Uri AUTHOR_URL = Uri.parse("https://nightingalewk.cn/");
+    private static final Uri PROJECT_URL = Uri.parse("https://github.com/NightingaleWK/hysilens");
     private static final String HANDLE_BACK =
             "typeof window.hysilensBack === 'function' && window.hysilensBack() === true";
     private static final String STATE_FILE_CHOOSER_OPEN = "studyFileChooserOpen";
@@ -260,8 +261,9 @@ public final class MainActivity extends ComponentActivity {
             Uri url = request.getUrl();
             if (view == webView && failureView == null && APP_URL.equals(view.getUrl())
                     && request.isForMainFrame() && request.hasGesture()
-                    && "GET".equals(request.getMethod()) && AUTHOR_URL.equals(url)) {
-                openAuthorWebsite();
+                    && "GET".equals(request.getMethod())
+                    && (AUTHOR_URL.equals(url) || PROJECT_URL.equals(url))) {
+                openExternalLink(url);
                 return true;
             }
             return !request.isForMainFrame()
@@ -303,12 +305,12 @@ public final class MainActivity extends ComponentActivity {
         }
     }
 
-    private void openAuthorWebsite() {
-        Intent intent = new Intent(Intent.ACTION_VIEW, AUTHOR_URL).addCategory(Intent.CATEGORY_BROWSABLE);
+    private void openExternalLink(Uri url) {
+        Intent intent = new Intent(Intent.ACTION_VIEW, url).addCategory(Intent.CATEGORY_BROWSABLE);
         try {
             startActivity(intent);
         } catch (ActivityNotFoundException | SecurityException error) {
-            Log.w(TAG, "Unable to open the author website", error);
+            Log.w(TAG, "Unable to open the external link", error);
             Toast.makeText(this, R.string.open_website_failed, Toast.LENGTH_SHORT).show();
         }
     }

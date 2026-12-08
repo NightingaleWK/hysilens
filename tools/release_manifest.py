@@ -73,6 +73,10 @@ def verify_apk(apk, version, signer, tools, *, web=ROOT / "web"):
         raise ValueError(f"Offline APK unexpectedly requests {forbidden[1]}")
 
     reviewed = runtime_assets(web)
+    license_file = web.parent / "LICENSE"
+    if license_file.is_symlink() or not license_file.is_file():
+        raise ValueError("Missing regular project LICENSE file")
+    sources = reviewed | {"assets/LICENSE": license_file}
     with zipfile.ZipFile(apk) as package:
         names = Counter(package.namelist())
         if names["assets/app-version.json"] != 1 or parse_version(
@@ -84,11 +88,11 @@ def verify_apk(apk, version, signer, tools, *, web=ROOT / "web"):
             raise ValueError("APK must exclude the local study assets directory")
         bundled = {name for name in names if name.startswith("assets/") and not name.endswith("/")}
         generated = BASELINE_PROFILE_ASSETS & bundled
-        if bundled != (reviewed.keys() | {"assets/app-version.json"} | generated) or any(
+        if bundled != (sources.keys() | {"assets/app-version.json"} | generated) or any(
             names[asset] != 1 for asset in generated
         ):
             raise ValueError("APK asset inventory differs from the reviewed source")
-        for asset, path in reviewed.items():
+        for asset, path in sources.items():
             if names[asset] != 1 or package.read(asset) != path.read_bytes():
                 raise ValueError(f"APK asset {asset} differs from the reviewed source")
 

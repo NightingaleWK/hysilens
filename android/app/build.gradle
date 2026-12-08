@@ -24,6 +24,10 @@ abstract class PrepareWebAssets extends DefaultTask {
     }
 
     @InputFile
+    @PathSensitive(PathSensitivity.NONE)
+    abstract RegularFileProperty getProjectLicense()
+
+    @InputFile
     @Optional
     @PathSensitive(PathSensitivity.NONE)
     abstract RegularFileProperty getStudyHtml()
@@ -47,6 +51,7 @@ abstract class PrepareWebAssets extends DefaultTask {
         }
         fileSystemOperations.sync { spec ->
             spec.from(appSources)
+            spec.from(projectLicense)
             if (studyHtml.isPresent()) {
                 spec.from(studyHtml) { source ->
                     source.rename { 'study-bank.txt' }
@@ -134,6 +139,7 @@ androidComponents {
         def sourceWebDirectory = rootProject.layout.projectDirectory.dir('../web')
         def taskProvider = tasks.register("prepare${variant.name.capitalize()}WebAssets", PrepareWebAssets) {
             webDirectory.set(sourceWebDirectory)
+            projectLicense.set(rootProject.layout.projectDirectory.file('../LICENSE'))
             studyHtml.set(localStudyHtml)
             appVersionName.set(appVersion.version)
             appVersionCode.set(versionCodeForVariant)

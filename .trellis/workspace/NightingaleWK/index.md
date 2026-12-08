@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 5
+- **Total Sessions**: 6
 - **Last Active**: 2026-12-04
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~153 | Active |
+| `journal-1.md` | ~179 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 6 | 2026-12-04 | MIT 许可与设置页项目链接 | `5946c7a98d27` | `codex/mit-project-link` |
 | 5 | 2026-12-04 | 优化图册、练习与设置导航 | `4a89291bb3d7` | `codex/study-navigation-polish` |
 | 4 | 2026-12-04 | 准备 Hysilens v0.2.0 发布 | `53b6321` | `codex/study-experience` |
 | 3 | 2026-12-04 | 电工安全标志学习体验改版 | `f2a4634fcd11` | `codex/study-experience` |

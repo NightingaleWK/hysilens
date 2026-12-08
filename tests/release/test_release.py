@@ -79,7 +79,7 @@ class ReleaseManifestTests(unittest.TestCase):
             (web / name).write_bytes(body)
         return files
 
-    def test_apk_checks_runtime_web_bytes_and_excludes_local_study_assets(self):
+    def test_apk_checks_runtime_web_bytes_and_license_and_excludes_local_study_assets(self):
         version = AppVersion("0.1.0", 1)
         signer = "a" * 64
         badging = (
@@ -95,9 +95,13 @@ class ReleaseManifestTests(unittest.TestCase):
             (web / "data" / "signs.json").write_bytes(dataset)
             (web / "study-original.html").write_bytes(b"Local HTML input")
             files = self.write_runtime_web_files(web)
+            license_file = root / "LICENSE"
+            notice = b"Project license notice\n"
+            license_file.write_bytes(notice)
             apk = root / "app-release.apk"
             with ZipFile(apk, "w") as bundle:
                 bundle.writestr("assets/app-version.json", '{"version":"0.1.0","versionCode":1}')
+                bundle.writestr("assets/LICENSE", notice)
                 for name, body in files.items():
                     bundle.writestr(f"assets/{name}", body)
                 bundle.writestr("assets/dexopt/baseline.prof", b"pro\x00010\x00")
@@ -124,6 +128,14 @@ class ReleaseManifestTests(unittest.TestCase):
             ):
                 release_manifest.verify_apk(apk, version, signer, root, web=web)
             (web / "index.html").write_bytes(files["index.html"])
+
+            license_file.write_bytes(b"changed project license")
+            with (
+                patch("release_manifest.subprocess.check_output", side_effect=[cert, badging]),
+                self.assertRaisesRegex(ValueError, "assets/LICENSE differs"),
+            ):
+                release_manifest.verify_apk(apk, version, signer, root, web=web)
+            license_file.write_bytes(notice)
 
             with ZipFile(apk, "a") as bundle:
                 bundle.writestr("assets/study-original.html", "extra")
