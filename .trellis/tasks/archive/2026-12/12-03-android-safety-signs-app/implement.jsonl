@@ -1,7 +1,0 @@
-{"file":".trellis/spec/guides/code-reuse-thinking-guide.md","reason":"核对现有学习页、练习逻辑和 himeko 的工程做法，沿用已有行为与可移植流程。"}
-{"file":".trellis/spec/guides/cross-layer-thinking-guide.md","reason":"跟踪原件、数据、WebView、APK 与 Release 的边界。"}
-{"file":".trellis/tasks/12-03-android-safety-signs-app/research/study-materials.md","reason":"了解已确认的资料基线、筛选口径和自评行为。"}
-{"file":".trellis/tasks/12-03-android-safety-signs-app/research/exam-standards.md","reason":"落实国标图样来源、考纲说明和分发核对。"}
-{"file":".trellis/tasks/12-03-android-safety-signs-app/research/release.md","reason":"落实 64 位提交、签名、草稿核验及恢复流程。"}
-{"file":".trellis/spec/frontend/offline-study-app.md","reason":"执行已实现的图册、WebView 返回和本机状态契约。"}
-{"file":".trellis/spec/backend/android-build-release.md","reason":"执行已实现的内容导入、Android 构建和发布约定。"}

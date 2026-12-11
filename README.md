@@ -16,11 +16,11 @@ Android 8.0 或更新系统可安装。体验版首次打开即可进入图册�
 - `main` 记录已合入的项目基线。开发改动通过分支和 pull request 合入，开发分支上的最终改动可直接构建体验版。
 - `version.json` 记录正式版本和正式 Android `versionCode`。正式版本依次用主版本、次版本和修订版本表达不兼容变更、兼容新功能和修复。下一次正式发布将正式 `versionCode` 加一，并为通过验收的提交创建 `v<正式版本>` 标签。
 - 体验包沿用 `version.json` 的基准版本，构建号另从 `1000` 开始逐包递增，基准版本变化时接着编号。构建号也是体验包的 Android `versionCode`。例如 `hysilens-v0.2.0-preview.1000.apk` 以 `0.2.0` 为基准，体验构建号为 `1000`。
-- 体验版使用固定的调试包名和本机签名，可在同一签名下覆盖较早的体验版。已在手机上导入的资料优先使用。体验包、题库原件和构建记录保存在个人设备。 [体验包构建与验收规则](.trellis/spec/backend/android-build-release.md#8-local-preview-numbering-and-delivery)
+- 体验版使用固定的调试包名和本机签名，可在同一签名下覆盖较早的体验版。已在手机上导入的资料优先使用。体验包、题库原件和构建记录保存在个人设备。 [体验包构建与验收规则](docs/workflow/engineering/android-build.md)
 
 ## 项目记录
 
-首版需求、技术设计和验证结果见 [Trellis 项目任务](.trellis/tasks)。
+正式行为和验收场景见 [OpenSpec 规范](openspec/specs)。新需求或续办已有变更，从 [开发流程](docs/workflow/README.md) 开始。首版需求、历次设计、验证结果和历史资料恢复方式见 [迁移索引](docs/workflow/history.md)。
 
 ## 开发验证
 

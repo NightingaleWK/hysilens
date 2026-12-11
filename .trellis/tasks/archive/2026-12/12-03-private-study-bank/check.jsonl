@@ -1,3 +1,0 @@
-{"file":".trellis/spec/frontend/index.md","reason":"Review browser and Android startup, stored progress, and the legacy catalog-import path."}
-{"file":".trellis/spec/backend/index.md","reason":"Check local APK identity, coverage of upgrades, and exclusion of local data from default APKs."}
-{"file":".trellis/tasks/archive/2026-12/12-03-private-study-bank/research/bundled-study-bank.md","reason":"Use the existing APK and signer baselines for local checks and confirm real materials remain in ignored paths."}
