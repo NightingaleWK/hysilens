@@ -1,3 +1,0 @@
-{"file":".trellis/spec/frontend/index.md","reason":"Find the frontend project conventions for the WebView interface."}
-{"file":".trellis/spec/frontend/offline-study-app.md","reason":"Follow catalog ordering, history, progress, theme, and offline asset and data contracts."}
-{"file":".trellis/spec/backend/android-build-release.md","reason":"Keep the Android bridge, author link, API compatibility, and debug validation paths compatible."}

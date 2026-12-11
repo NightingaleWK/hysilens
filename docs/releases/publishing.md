@@ -2,6 +2,8 @@
 
 任务完成时交付内置完整题库的本地体验包供用户验收。用户明确安排正式发布后，在通过验收的发布提交中准备 `version.json` 和版本说明。从上一正式版递增正式 `versionCode`，正式 APK 统一命名为 `hysilens-v<正式版本>.apk`，标签为 `v<正式版本>`。公开 APK 打包界面、应用逻辑和版本信息，学习资料由使用者从手机上导入。CI 检查 `web/data/` 的 Git 跟踪状态，在运行器临时目录生成自制测试 HTML，通过 Android 系统文件选择器导入并验证离线练习。
 
+公开安装包的验收条款和本地体验步骤分别见[正式发布规范](../../openspec/specs/android-release/spec.md)和[Android 构建与体验交付](../workflow/engineering/android-build.md)。
+
 ## 签名准备
 
 为应用保留一份可恢复的长期发布密钥。将密钥文件的 Base64 内容、密钥库口令和私钥口令分别配置为 GitHub Actions 密钥 HYSILENS_KEYSTORE_B64、HYSILENS_STORE_PASSWORD、HYSILENS_KEY_PASSWORD。将别名和证书 SHA-256 指纹配置为仓库变量 HYSILENS_KEY_ALIAS、HYSILENS_SIGNER_SHA256。签名步骤从临时文件读取密钥，完成后删除文件。覆盖升级继续使用相同包名和证书。

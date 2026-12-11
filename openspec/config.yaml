@@ -1,0 +1,23 @@
+schema: spec-driven
+
+context: |
+  使用简体中文撰写变更和规范，保留 OpenSpec 的英文结构标题和 SHALL/MUST 关键字。
+  Hysilens 是离线 Android 安全标志学习应用，Web 学习界面由 Android WebView 加载。
+  从 AGENTS.md、README.md 和本次涉及的 openspec/specs/<能力>/spec.md 开始。
+  构建和发布参阅 docs/releases/publishing.md。私有题库、原始附件、签名材料和内置题库的体验 APK 仅限本地使用。
+
+rules:
+  proposal:
+    - 引用受影响的能力。涉及尚待用户裁决的规则，记录现有实现与待决定的问题。
+  tasks:
+    - 用可核验的任务记录进度，留下验证命令、结果、阻塞和已有审批状态，供另一客户端凭同一 change ID 续接。
+
+operations:
+  apply:
+    guidance:
+      - 从选定 change 的现有任务继续，在实际修改完成并验证后勾选任务。
+      - 实施或修改任务按 AGENTS.md 交付在本机验证过的完整题库体验 APK 和体验构建号。
+  archive:
+    guidance:
+      - 核对任务、受影响规范、项目验证证据与待决定事项，归档后以严格校验复查正式规范。
+      - 推送和正式发布依项目现有授权办理。
