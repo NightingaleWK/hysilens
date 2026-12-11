@@ -138,7 +138,9 @@ test('settings on the import screen handle themes, author and project links', as
   await Promise.all([page.waitForURL(authorUrl), page.keyboard.press('Enter')]);
 
   await page.goBack();
+  await page.getByRole('heading', { name: '导入学习资料' }).waitFor();
   await settings.click();
+  await page.locator('#page-title:focus').waitFor();
   await author.focus();
   await page.keyboard.press('Tab');
   const project = page.getByRole('link', { name: '开源项目 GitHub · NightingaleWK/hysilens' });
